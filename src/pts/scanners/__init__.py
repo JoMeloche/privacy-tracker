@@ -12,8 +12,13 @@ from pts.scanners.base import (
     register,
 )
 
-# Scanner modules to load. The scanners thread adds "pts.scanners.username", etc.
-SCANNER_MODULES: list[str] = ["pts.scanners.echo"]
+# Scanner modules to load.
+SCANNER_MODULES: list[str] = [
+    "pts.scanners.echo",
+    "pts.scanners.username",
+    "pts.scanners.harvest",
+    "pts.scanners.metadata",
+]
 
 for _mod in SCANNER_MODULES:
     importlib.import_module(_mod)
