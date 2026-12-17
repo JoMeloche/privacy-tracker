@@ -1,0 +1,95 @@
+# Privacy Trace Scanner 🛡️
+
+A self-hosted OSINT toolkit for privacy audits. It finds where a username shows up online, maps a domain's exposed subdomains and email addresses, pulls hidden metadata out of files, and sends data removal requests for you.
+
+It runs two ways:
+
+- **Hosted service**: a multi-user web app in Docker, with sign-in through Authentik (or any OpenID Connect provider), built-in login pages, roles and an audit log.
+- **Single install**: one command on your own computer, with no login or extra services.
+
+> Only scan people, accounts and assets you own or are authorized to investigate. Every scan asks for a reason, and the reason is stored in the audit log with the user's name.
+
+## Quick start: single install
+
+```bash
+pipx install git+https://github.com/JoMeloche/privacy-tracker
+pts serve            # opens on http://127.0.0.1:8000
+```
+
+Local mode uses SQLite in the current folder and runs scans in-process. Install `exiftool` for file metadata scans.
+
+## Quick start: hosted service
+
+```bash
+cp .env.example .env    # set PTS_SECRET_KEY, PTS_BASE_URL and the OIDC values
+docker compose up -d
+```
+
+This starts the web app, a background worker, Postgres and Redis. Put it behind a reverse proxy that terminates HTTPS and set `PTS_BASE_URL` to the public `https://` address.
+
+### Connecting Authentik
+
+1. In Authentik, go to **Applications → Providers → Create → OAuth2/OpenID Provider**.
+   - Client type: **Confidential**
+   - Redirect URI: `https://<your-pts-host>/auth/oidc/callback`
+   - Scopes: `openid`, `email`, `profile` (the default `profile` mapping includes `groups`)
+2. Create an **Application** that uses this provider, for example with slug `pts`.
+3. Create a group named `pts-admins` and add the people who should be admins.
+4. Set these in `.env`:
+
+```env
+PTS_OIDC_ISSUER=https://auth.example.com/application/o/pts/
+PTS_OIDC_CLIENT_ID=<client id>
+PTS_OIDC_CLIENT_SECRET=<client secret>
+PTS_OIDC_ADMIN_GROUP=pts-admins
+```
+
+The admin role is re-checked against the group at every sign-in. Once SSO works you can set `PTS_LOCAL_LOGIN_ENABLED=false` to hide the password form. Keep a bootstrap admin until then (`PTS_BOOTSTRAP_ADMIN_EMAIL` / `PTS_BOOTSTRAP_ADMIN_PASSWORD`, or `docker compose exec web pts create-admin you@example.com`). An SSO sign-in with the same email links to that account.
+
+## Configuration
+
+All settings are environment variables prefixed `PTS_` (see `src/pts/config.py` and `.env.example`).
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PTS_MODE` | `server` | `server` (multi-user, login) or `local` (single user) |
+| `PTS_SECRET_KEY` | none | Signs session cookies. Required in server mode. |
+| `PTS_BASE_URL` | `http://localhost:8000` | Public URL, used for the SSO redirect and secure cookies |
+| `PTS_DATABASE_URL` | SQLite | e.g. `postgresql+asyncpg://pts:pw@db/pts` |
+| `PTS_REDIS_URL` | `redis://localhost:6379/0` | Job queue |
+| `PTS_OIDC_*` | empty | SSO, see above |
+| `PTS_LOCAL_LOGIN_ENABLED` | `true` | Show the email and password form |
+
+## Architecture
+
+```
+src/pts/
+  app.py            FastAPI app factory, session middleware, feature router mounting
+  config.py         Settings (PTS_*)
+  db.py             Async SQLAlchemy engine, Base, get_session
+  models.py         User, ScanJob, AuditLog
+  audit.py          audit.record(...)
+  auth/             Password + OIDC login, current_user / require_admin, CSRF
+  scanners/         Scanner interface (base.py) and scanner modules
+  jobs/             arq queue, worker and job registry
+  web/              HTML pages, templates and static files
+  api.py            JSON API under /api
+  removal/          Automated data removal requests
+```
+
+**Adding a scanner:** subclass `pts.scanners.base.Scanner`, decorate it with `@register`, and add the module to `SCANNER_MODULES`. The worker calls `await scanner.run(target, options)` and stores the returned `ScanResult`.
+
+**Adding a feature package:** register its models in `pts.models._FEATURE_MODEL_MODULES`, its router in `pts.app.FEATURE_ROUTERS` (mounted at `/<feature>`), and its background jobs in `pts.jobs.registry`.
+
+## Development
+
+```bash
+uv venv && . .venv/bin/activate
+uv pip install -e '.[dev]'
+pytest
+ruff check .
+```
+
+## License
+
+MIT

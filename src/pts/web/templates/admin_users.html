@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Users</h1>
+<p class="muted">SSO users get the admin role when they are in the "{{ settings.oidc_admin_group }}" group in your identity provider, checked at each sign-in.</p>
+<table>
+  <thead><tr><th>Email</th><th>Name</th><th>Sign-in</th><th>Last login</th><th>Role and status</th></tr></thead>
+  <tbody>
+  {% for u in users %}
+    <tr>
+      <td>{{ u.email }}</td><td>{{ u.display_name }}</td>
+      <td>{{ "SSO" if u.oidc_subject else "Password" }}</td>
+      <td>{{ u.last_login_at.strftime("%Y-%m-%d %H:%M") if u.last_login_at else "never" }}</td>
+      <td>
+        <form method="post" action="/admin/users/{{ u.id }}" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <select name="role">{% for r in roles %}<option value="{{ r.value }}" {% if u.role == r %}selected{% endif %}>{{ r.value }}</option>{% endfor %}</select>
+          <label><input type="checkbox" name="is_active" value="true" {% if u.is_active %}checked{% endif %}> active</label>
+          <button class="button small">Save</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

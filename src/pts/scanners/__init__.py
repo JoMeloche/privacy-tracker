@@ -1,0 +1,21 @@
+"""Scanner registry. Importing this package loads every scanner module."""
+
+import importlib
+
+from pts.scanners.base import (
+    SCANNERS,
+    Finding,
+    Scanner,
+    ScanResult,
+    Severity,
+    get_scanner,
+    register,
+)
+
+# Scanner modules to load. The scanners thread adds "pts.scanners.username", etc.
+SCANNER_MODULES: list[str] = ["pts.scanners.echo"]
+
+for _mod in SCANNER_MODULES:
+    importlib.import_module(_mod)
+
+__all__ = ["SCANNERS", "Finding", "ScanResult", "Scanner", "Severity", "get_scanner", "register"]

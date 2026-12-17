@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Sign in · Privacy Trace Scanner{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Sign in</h1>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  {% if settings.oidc_enabled %}
+  <a class="button primary block" href="/auth/oidc/login?next={{ next | urlencode }}">Sign in with {{ settings.oidc_display_name }}</a>
+  {% endif %}
+  {% if settings.oidc_enabled and settings.local_login_enabled %}<p class="divider">or</p>{% endif %}
+  {% if settings.local_login_enabled %}
+  <form method="post" action="/login" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label>Email <input type="email" name="email" required autocomplete="username"></label>
+    <label>Password <input type="password" name="password" required autocomplete="current-password"></label>
+    <button class="button {% if not settings.oidc_enabled %}primary{% endif %}">Sign in</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

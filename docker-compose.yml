@@ -1,0 +1,54 @@
+services:
+  web:
+    build: .
+    env_file: .env
+    environment:
+      PTS_MODE: server
+      PTS_DATABASE_URL: postgresql+asyncpg://pts:${POSTGRES_PASSWORD:-pts}@db/pts
+      PTS_REDIS_URL: redis://redis:6379/0
+    ports:
+      - "8000:8000"
+    volumes:
+      - data:/data
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command: ["pts", "worker"]
+    env_file: .env
+    environment:
+      PTS_MODE: server
+      PTS_DATABASE_URL: postgresql+asyncpg://pts:${POSTGRES_PASSWORD:-pts}@db/pts
+      PTS_REDIS_URL: redis://redis:6379/0
+    volumes:
+      - data:/data
+    healthcheck: { disable: true }
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pts
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pts}
+      POSTGRES_DB: pts
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pts"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+volumes:
+  data:
+  pgdata:

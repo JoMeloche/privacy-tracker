@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row">
+  <h1>{{ job.scanner }}: {{ job.options.get("original_filename") or job.target }}</h1>
+  <span class="status {{ job.status.value }}">{{ job.status.value }}</span>
+</div>
+<p class="muted">Purpose: {{ job.purpose }}</p>
+{% if job.status.value in ("queued", "running") %}
+<p>This scan is still running. The page refreshes every 3 seconds.</p>
+<script>setTimeout(() => location.reload(), 3000);</script>
+{% elif job.error %}
+<p class="error">{{ job.error }}</p>
+{% elif job.result %}
+  {% if job.result.errors %}<ul class="error">{% for e in job.result.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  <table>
+    <thead><tr><th>Severity</th><th>Category</th><th>Finding</th><th>Value</th></tr></thead>
+    <tbody>
+    {% for f in job.result.findings %}
+      <tr>
+        <td><span class="sev {{ f.severity }}">{{ f.severity }}</span></td>
+        <td>{{ f.category }}</td>
+        <td>{{ f.title }}</td>
+        <td>{% if f.source_url %}<a href="{{ f.source_url }}" rel="noopener noreferrer" target="_blank">{{ f.value }}</a>{% else %}{{ f.value }}{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4" class="muted">Nothing found.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+{% endif %}
+{% endblock %}

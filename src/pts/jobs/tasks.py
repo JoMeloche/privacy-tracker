@@ -1,0 +1,31 @@
+import traceback
+import uuid
+from datetime import UTC, datetime
+
+from pts.db import sessionmaker
+from pts.models import JobStatus, ScanJob
+
+
+async def run_scan(ctx: dict, job_id: str) -> str:
+    """Run one ScanJob row through its scanner and store the result."""
+    import pts.scanners  # noqa: F401  (load all scanners)
+    from pts.scanners.base import get_scanner
+
+    async with sessionmaker()() as session:
+        job = await session.get(ScanJob, uuid.UUID(job_id))
+        if job is None:
+            return "missing"
+        job.status = JobStatus.running
+        job.started_at = datetime.now(UTC)
+        await session.commit()
+        try:
+            result = await get_scanner(job.scanner).run(job.target, job.options or {})
+            job.result = result.model_dump(mode="json")
+            job.status = JobStatus.succeeded
+        except Exception as exc:  # noqa: BLE001  (record any scanner failure on the job)
+            job.status = JobStatus.failed
+            job.error = f"{type(exc).__name__}: {exc}"
+            traceback.print_exc()
+        job.finished_at = datetime.now(UTC)
+        await session.commit()
+        return job.status.value

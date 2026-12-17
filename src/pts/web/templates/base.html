@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Privacy Trace Scanner{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">🛡️ Privacy Trace Scanner</a>
+    {% if user %}
+    <nav>
+      <a href="/">Scans</a>
+      <a href="/scans/new">New scan</a>
+      {% block nav_extra %}{% endblock %}
+      {% if user.is_admin %}<a href="/admin/users">Users</a><a href="/admin/audit">Audit log</a>{% endif %}
+    </nav>
+    <div class="who">
+      <span>{{ user.display_name or user.email }}</span>
+      {% if settings.mode == "server" %}
+      <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Sign out</button></form>
+      {% endif %}
+    </div>
+    {% endif %}
+  </header>
+  <main>{% block content %}{% endblock %}</main>
+  <footer>v{{ version }} · Scan only people and assets you are authorized to investigate.</footer>
+</body>
+</html>

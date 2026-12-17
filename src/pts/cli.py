@@ -1,0 +1,70 @@
+"""Command line: ``pts serve`` (single-machine install), ``pts worker``, ``pts create-admin``."""
+
+import argparse
+import asyncio
+import os
+import sys
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="pts", description="Privacy Trace Scanner")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    serve = sub.add_parser("serve", help="run the web app")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument(
+        "--server",
+        action="store_true",
+        help="multi-user mode with login (default: local single-user mode)",
+    )
+
+    sub.add_parser("worker", help="run the background job worker (server mode)")
+
+    admin = sub.add_parser("create-admin", help="create or reset a password admin account")
+    admin.add_argument("email")
+
+    args = parser.parse_args()
+    if args.cmd == "serve":
+        import uvicorn
+
+        if not args.server:
+            os.environ.setdefault("PTS_MODE", "local")
+        uvicorn.run("pts.app:create_app", factory=True, host=args.host, port=args.port)
+    elif args.cmd == "worker":
+        from arq.worker import run_worker
+
+        from pts.jobs.worker import WorkerSettings
+
+        run_worker(WorkerSettings)
+    elif args.cmd == "create-admin":
+        import getpass
+
+        password = getpass.getpass("Password: ")
+        if len(password) < 12:
+            sys.exit("Use at least 12 characters.")
+        asyncio.run(_create_admin(args.email, password))
+        print(f"Admin {args.email} is ready.")
+
+
+async def _create_admin(email: str, password: str) -> None:
+    from sqlalchemy import select
+
+    from pts.auth.passwords import hash_password
+    from pts.db import create_all, sessionmaker
+    from pts.models import Role, User
+
+    await create_all()
+    async with sessionmaker()() as session:
+        email = email.strip().lower()
+        user = await session.scalar(select(User).where(User.email == email))
+        if user is None:
+            user = User(email=email, display_name="Administrator")
+            session.add(user)
+        user.role, user.is_active = Role.admin, True
+        user.password_hash = hash_password(password)
+        await session.commit()
+
+
+if __name__ == "__main__":
+    main()

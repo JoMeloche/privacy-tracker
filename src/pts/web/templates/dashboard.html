@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row"><h1>Scans</h1><a class="button primary" href="/scans/new">New scan</a></div>
+{% if jobs %}
+<table>
+  <thead><tr><th>When</th><th>Scanner</th><th>Target</th><th>Status</th><th>Findings</th></tr></thead>
+  <tbody>
+  {% for job in jobs %}
+    <tr>
+      <td><a href="/scans/{{ job.id }}">{{ job.created_at.strftime("%Y-%m-%d %H:%M") }}</a></td>
+      <td>{{ job.scanner }}</td>
+      <td>{{ job.options.get("original_filename") or job.target }}</td>
+      <td><span class="status {{ job.status.value }}">{{ job.status.value }}</span></td>
+      <td>{{ job.result.findings | length if job.result else "" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No scans yet. Start with your own username or domain.</p>
+{% endif %}
+{% endblock %}

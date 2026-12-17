@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Audit log</h1>
+<table>
+  <thead><tr><th>When (UTC)</th><th>User</th><th>Action</th><th>Target</th><th>Purpose</th><th>IP</th></tr></thead>
+  <tbody>
+  {% for entry, email in rows %}
+    <tr>
+      <td>{{ entry.created_at.strftime("%Y-%m-%d %H:%M:%S") }}</td>
+      <td>{{ email or "" }}</td><td>{{ entry.action }}</td><td>{{ entry.target }}</td>
+      <td>{{ entry.purpose }}</td><td>{{ entry.ip }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

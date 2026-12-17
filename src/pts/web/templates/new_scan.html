@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card">
+  <h1>New scan</h1>
+  <form method="post" action="/scans" enctype="multipart/form-data" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Scanner
+      <select name="scanner" id="scanner">
+        {% for s in scanners %}<option value="{{ s.name }}" data-kind="{{ s.target_kind }}">{{ s.title }}</option>{% endfor %}
+      </select>
+    </label>
+    <label id="target-field">Target (username, domain or email) <input name="target"></label>
+    <label id="file-field" hidden>File <input type="file" name="file"></label>
+    <label>Why are you running this scan? <textarea name="purpose" required rows="2"
+      placeholder="e.g. Auditing my own online footprint"></textarea></label>
+    <p class="muted">The reason is saved in the audit log with your name.</p>
+    <button class="button primary">Start scan</button>
+  </form>
+</section>
+<script>
+  const sel = document.getElementById("scanner");
+  function sync() {
+    const file = sel.selectedOptions[0].dataset.kind === "file";
+    document.getElementById("file-field").hidden = !file;
+    document.getElementById("target-field").hidden = file;
+  }
+  sel.addEventListener("change", sync); sync();
+</script>
+{% endblock %}
