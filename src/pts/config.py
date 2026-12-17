@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     bootstrap_admin_email: str = ""  # created on first start if no users exist
     bootstrap_admin_password: str = ""
 
+    # Optional API keys for scanners. Scans work without them, with fewer sources.
+    hibp_api_key: str = ""  # Have I Been Pwned (paid): breaches and pastes for an email
+    github_token: str = ""  # raises GitHub's rate limits for username and email checks
+    brave_api_key: str = ""  # Brave Search API: finds where your name, address, phone appear
+
     @property
     def oidc_enabled(self) -> bool:
         return bool(self.oidc_issuer and self.oidc_client_id)

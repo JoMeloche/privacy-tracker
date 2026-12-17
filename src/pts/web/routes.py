@@ -40,6 +40,8 @@ async def create_scan_job(
     target, purpose = target.strip(), purpose.strip()
     if not target:
         raise HTTPException(400, "Target is required")
+    if len(target) > 1000:
+        raise HTTPException(400, "Target is too long (1000 characters at most)")
     if not purpose:
         raise HTTPException(400, "Please say why you are running this scan")
     job = ScanJob(
@@ -90,7 +92,10 @@ async def dashboard(
 
 @router.get("/scans/new", response_class=HTMLResponse)
 async def new_scan(request: Request, user: User = Depends(current_user)):
-    return render(request, "new_scan.html", user=user, scanners=SCANNERS.values())
+    # "Scan everything" first, the pipeline test scanner last
+    order = {"everything": 0, "echo": 2}
+    scanners = sorted(SCANNERS.values(), key=lambda s: order.get(s.name, 1))
+    return render(request, "new_scan.html", user=user, scanners=scanners)
 
 
 @router.post("/scans", dependencies=[Depends(verify_csrf)])

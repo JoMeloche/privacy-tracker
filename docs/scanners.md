@@ -10,7 +10,14 @@ turns one or many results into a downloadable report, served at
 |---|---|---|
 | `username` | username | Checks 35 sites (developer, social, creative, gaming) for the username. Uses public JSON APIs where possible, detects rate limits and bot challenges and reports them as inconclusive rather than guessing. |
 | `harvest` | domain | Subdomains from certificate transparency (crt.sh, CertSpotter fallback) with DNS resolution; A/AAAA/MX/NS/TXT/SOA/CAA/DMARC records; SPF/DMARC posture warnings; emails from SOA/DMARC records and the domain's own public pages (home, contact, about, security.txt...). Written from scratch, no theHarvester code. |
+| `email` | email | Breaches (XposedOrNot, plus Have I Been Pwned with `PTS_HIBP_API_KEY`), Gravatar profile, published PGP key, public GitHub commits made with the address, and username discovery on the part before the @ (skipped for role addresses like info@). |
+| `everything` | mixed text | One search for many inputs: emails, usernames, full names, home addresses, phone numbers and domains, one per line. Each line is detected and sent to the right checks. Full names are turned into likely usernames. Names, addresses and phones are searched on the web (Brave Search API, `PTS_BRAVE_API_KEY`) and results on people-search/data broker sites are flagged, with the removal catalog's broker id when known. Without the key you get ready-made search links instead. |
 | `metadata` | file path | Runs ExifTool and flags GPS coordinates (high), author/owner names, device serials, local file paths, location names (medium), device/software (low). `strip_metadata()` writes a cleaned copy. |
+
+## API keys
+
+All optional, set in `.env`: `PTS_BRAVE_API_KEY`, `PTS_HIBP_API_KEY`, `PTS_GITHUB_TOKEN`.
+They can also be passed per scan as options `brave_api_key`, `hibp_api_key`, `github_token`.
 
 ## Options
 

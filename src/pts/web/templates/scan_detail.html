@@ -17,17 +17,19 @@
     <a href="/scans/{{ job.id }}/report.json">JSON</a></p>
   {% if job.result.errors %}<ul class="error">{% for e in job.result.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
   <table>
-    <thead><tr><th>Severity</th><th>Category</th><th>Finding</th><th>Value</th></tr></thead>
+    {% set multi = job.scanner == "everything" %}
+    <thead><tr><th>Severity</th>{% if multi %}<th>Input</th>{% endif %}<th>Category</th><th>Finding</th><th>Value</th></tr></thead>
     <tbody>
     {% for f in job.result.findings %}
       <tr>
         <td><span class="sev {{ f.severity }}">{{ f.severity }}</span></td>
+        {% if multi %}<td>{{ f.raw.get("input", "") }}</td>{% endif %}
         <td>{{ f.category }}</td>
         <td>{{ f.title }}</td>
         <td>{% if f.source_url and (f.source_url.startswith("https://") or f.source_url.startswith("http://")) %}<a href="{{ f.source_url }}" rel="noopener noreferrer" target="_blank">{{ f.value }}</a>{% else %}{{ f.value }}{% endif %}</td>
       </tr>
     {% else %}
-      <tr><td colspan="4" class="muted">Nothing found.</td></tr>
+      <tr><td colspan="5" class="muted">Nothing found.</td></tr>
     {% endfor %}
     </tbody>
   </table>
