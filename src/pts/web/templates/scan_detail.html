@@ -11,6 +11,10 @@
 {% elif job.error %}
 <p class="error">{{ job.error }}</p>
 {% elif job.result %}
+  <p class="muted">Download report:
+    <a href="/scans/{{ job.id }}/report.html">HTML</a> ·
+    <a href="/scans/{{ job.id }}/report.csv">CSV</a> ·
+    <a href="/scans/{{ job.id }}/report.json">JSON</a></p>
   {% if job.result.errors %}<ul class="error">{% for e in job.result.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
   <table>
     <thead><tr><th>Severity</th><th>Category</th><th>Finding</th><th>Value</th></tr></thead>
@@ -20,7 +24,7 @@
         <td><span class="sev {{ f.severity }}">{{ f.severity }}</span></td>
         <td>{{ f.category }}</td>
         <td>{{ f.title }}</td>
-        <td>{% if f.source_url %}<a href="{{ f.source_url }}" rel="noopener noreferrer" target="_blank">{{ f.value }}</a>{% else %}{{ f.value }}{% endif %}</td>
+        <td>{% if f.source_url and (f.source_url.startswith("https://") or f.source_url.startswith("http://")) %}<a href="{{ f.source_url }}" rel="noopener noreferrer" target="_blank">{{ f.value }}</a>{% else %}{{ f.value }}{% endif %}</td>
       </tr>
     {% else %}
       <tr><td colspan="4" class="muted">Nothing found.</td></tr>
