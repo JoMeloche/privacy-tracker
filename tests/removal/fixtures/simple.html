@@ -1,0 +1,14 @@
+<!doctype html><html><body>
+<h1>Opt out</h1>
+<form method="post" action="/submit">
+  <label for="fn">First name</label><input id="fn" name="fn" required>
+  <label for="ln">Last name</label><input id="ln" name="ln" required>
+  <label>Email address <input name="contact" type="text" required></label>
+  <input name="listing" placeholder="Paste the URL of your profile" required>
+  <label for="st">State</label>
+  <select id="st" name="st" required><option value="">--</option><option value="CA">California</option><option value="TX">Texas</option></select>
+  <input type="hidden" name="csrf" value="tok">
+  <label><input type="checkbox" name="agree" required> I certify I am the person in this record</label>
+  <label><input type="checkbox" name="newsletter"> Send me offers</label>
+  <button type="submit">Remove my info</button>
+</form></body></html>

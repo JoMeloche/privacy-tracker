@@ -1,0 +1,15 @@
+{#- subject: Follow-up: overdue data removal request -#}
+To {{ broker.name }},
+
+On {{ sent_on }} I sent you a request to delete my personal information (reference {{ ref }}). {% if law_deadline %}The legal deadline of {{ law_deadline }} to respond has now passed. {% else %}I have not yet received confirmation that it was completed. {% endif %}
+
+Please complete the deletion and confirm in writing. {% if regulator %}If I do not receive a response within 14 days, I will file a complaint with {{ regulator }}.{% endif %}
+
+My original request is quoted below.
+
+Sincerely,
+{{ name }}
+{{ email }}
+
+----- Original request -----
+{{ original_body }}

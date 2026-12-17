@@ -1,0 +1,6 @@
+{% if dry_run %}
+<p class="card notice">Dry-run mode: requests are prepared but <strong>nothing is sent</strong>. To send real requests, configure SMTP and set <code>PTS_REMOVAL_DRY_RUN=false</code>.</p>
+{% elif not smtp_ready %}
+<p class="card notice error">Live mode is on but SMTP isn't configured. Set <code>PTS_REMOVAL_FROM_ADDRESS</code> and the <code>PTS_REMOVAL_SMTP_*</code> settings.</p>
+{% endif %}
+{% if not imap_ready %}<p class="muted">Reply tracking is off. Set <code>PTS_REMOVAL_IMAP_HOST</code> to follow broker replies automatically.</p>{% endif %}

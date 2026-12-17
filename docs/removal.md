@@ -1,0 +1,71 @@
+# Automated data removal
+
+`pts.removal` sends real removal requests to data brokers and tracks them until they are done.
+
+## How a request flows
+
+1. **Campaign.** You create a campaign with your profile (names, emails, phones, addresses, date of birth, and listing URLs you found) and pick brokers (all of them by default). The profile is encrypted at rest when `PTS_REMOVAL_PROFILE_KEY` is set.
+2. **Routing.** Each broker in the catalog lists its removal methods in order. The engine takes the first one it can automate:
+   * **Email**: a legal request rendered for the strongest law that applies to you (GDPR, CCPA, other US state laws, PIPEDA and Quebec Law 25, or a generic request). It only includes the fields that broker needs, and it is sent from your own mailbox over SMTP.
+   * **Web form**: a headless Chromium fills the opt-out form, ticks required "I am this person" boxes, submits it, and keeps screenshots as evidence.
+   * Anything with a **captcha, ID upload, phone call, bot wall, unknown required field or multi-step search** becomes a **manual task** with the link and the values to paste in.
+   * If the profile lacks a required field (often the listing URL), you get a **missing-info task**. Updating the profile retries the request.
+3. **Replies.** Every 15 minutes the IMAP inbox is read (read-only). Replies are matched by the `[Ref PTS-…]` tag in the subject, by `In-Reply-To`, or by the sender's domain. Each reply is classified as confirm-link, completed, rejected, needs-info, acknowledged or unknown.
+   * Confirmation links are opened automatically, but **only on the broker's own domains** (`PTS_REMOVAL_AUTO_CONFIRM_LINKS`).
+   * Requests for ID or more information become tasks. You decide what to share.
+4. **Follow-ups.** When the legal deadline passes (30 days for GDPR and PIPEDA, 45 for CCPA and US state laws) plus a grace period, a follow-up is sent in the same email thread. After `PTS_REMOVAL_MAX_FOLLOWUPS` follow-ups, you get an escalation task naming the regulator to complain to. Form-only brokers get a "check the listing is gone" task instead.
+5. **Re-checks.** Listings come back. Completed requests are sent again after the broker's `recheck_days` (90 by default).
+
+Every send, form submission and confirmation link is written to the audit log.
+
+## Safety
+
+`PTS_REMOVAL_DRY_RUN` defaults to **true**. In dry-run mode emails are rendered into an in-memory outbox and forms are filled and screenshotted, but nothing is sent or submitted. Set it to `false` only when SMTP is configured and you're ready.
+
+## Configuration
+
+| Variable | Default | |
+|---|---|---|
+| `PTS_REMOVAL_DRY_RUN` | `true` | Must be `false` to send anything |
+| `PTS_REMOVAL_SMTP_HOST` / `_PORT` / `_USERNAME` / `_PASSWORD` | | Your mailbox's SMTP server |
+| `PTS_REMOVAL_SMTP_SECURITY` | `starttls` | `starttls`, `tls` (port 465) or `none` |
+| `PTS_REMOVAL_FROM_ADDRESS` / `_FROM_NAME` | | Requests come from here, and replies go here |
+| `PTS_REMOVAL_BCC_SELF` | `true` | Keep a copy of each request in your mailbox |
+| `PTS_REMOVAL_IMAP_HOST` / `_PORT` / `_USERNAME` / `_PASSWORD` / `_FOLDER` | | Reply tracking. Leave the host empty to disable it |
+| `PTS_REMOVAL_AUTO_CONFIRM_LINKS` | `true` | Open broker confirmation links automatically |
+| `PTS_REMOVAL_MAX_FOLLOWUPS` | `2` | Follow-ups sent before escalating |
+| `PTS_REMOVAL_PROFILE_KEY` | | Fernet key from `python -m pts.removal.cli genkey`. **Required for the hosted service** |
+| `PTS_REMOVAL_BROWSER_EXECUTABLE` | | Path to Chrome/Chromium if Playwright's bundled browser isn't installed |
+| `PTS_REMOVAL_EVIDENCE_DIR` | `./data/removal-evidence` | Form screenshots |
+| `PTS_REMOVAL_EXTRA_CATALOG` | | Extra YAML catalog merged over the built-in one |
+
+For Gmail or Outlook, use an app password. Provider limits are around 500 messages per day, which is plenty.
+
+## Broker catalog
+
+`src/pts/removal/data/brokers.yaml` ships with 29 curated brokers: people-search sites, Acxiom, ZoomInfo, face-search engines, and California's DROP platform. 23 of them have an automatable route. Each entry records the opt-out URL or address, the fields it needs, and whether it uses captchas, ID checks, phone checks or email confirmation.
+
+To add **every broker registered in California** (several hundred, each with a privacy email), download the registry CSV from https://cppa.ca.gov/data_broker_registry/ and run:
+
+```
+python -m pts.removal.cli import-ca-registry registry.csv -o data/ca-brokers.yaml
+export PTS_REMOVAL_EXTRA_CATALOG=data/ca-brokers.yaml
+```
+
+Other commands: `check-catalog` validates and summarises the catalog, and `preview <broker> profile.json` prints a request email without sending it.
+
+Opt-out pages change often. Entries carry `last_verified`. When a form stops working, the request falls back to a manual task, so nothing is lost silently.
+
+## Pages and API
+
+Pages: `/removal/` (to-do list of manual tasks and campaigns), `/removal/new`, `/removal/campaigns/{id}`.
+
+JSON API, under `/removal/api`:
+
+`GET /brokers` · `GET /status` · `POST /campaigns` · `GET /campaigns` · `GET /campaigns/{id}` · `GET|PUT /campaigns/{id}/profile` · `POST /campaigns/{id}/run` · `DELETE /campaigns/{id}` · `GET /requests/{id}` (with event history) · `POST /requests/{id}/retry` · `GET /tasks?status=open` (with values to paste) · `POST /tasks/{id}` `{"outcome": "submitted"|"completed"|"dismissed"}`
+
+Users only see their own campaigns and tasks. Admins can see campaigns but not other people's profiles.
+
+## Jobs (arq)
+
+`run_removal_campaign(ctx, campaign_id)` runs on demand. `poll_removal_replies` runs every 15 minutes. `send_removal_followups` runs daily at 14:00 UTC and also re-queues re-checks.

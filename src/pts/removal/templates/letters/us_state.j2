@@ -1,0 +1,15 @@
+{#- subject: Consumer privacy request: delete my personal data -#}
+To {{ broker.name }},
+
+I am a resident of {{ state or "a U.S. state with a consumer privacy law" }}. Under the consumer data privacy law of my state, I request that you:
+
+1. Delete all personal data you have collected about me or obtained about me from third parties.
+2. Stop selling my personal data and stop processing it for targeted advertising or profiling.
+{% include "_identify.j2" %}
+Please complete this request and confirm in writing within 45 days, as required by law.
+
+If you remove data only from public search results, please also delete it from your underlying databases and from any data you license to others.
+
+Sincerely,
+{{ name }}
+{{ email }}
