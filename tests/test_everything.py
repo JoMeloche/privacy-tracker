@@ -85,3 +85,17 @@ def test_new_scan_page_offers_everything_first(make_client):
     assert 'id="mixed-input"' in page
     kinds = {s["name"]: s["target_kind"] for s in client.get("/api/scanners").json()}
     assert kinds["email"] == "email" and kinds["everything"] == "mixed"
+
+
+async def test_everything_groups_repeated_problems(make_http):
+    client = make_http(lambda r: httpx.Response(503))
+    result = await SCANNERS["everything"].run(
+        "alpha1\nbeta22\ngamma3\ndelta4",
+        {"http_client": client, "sites": ["GitHub", "Reddit"], "search_engines": "duckduckgo"},
+    )
+    await client.aclose()
+    grouped = [e for e in result.errors if "couldn't check 1 site(s): GitHub (HTTP 503)" in e]
+    assert grouped == [
+        "alpha1, beta22, gamma3 and 1 more: couldn't check 1 site(s): GitHub (HTTP 503)"
+    ]
+    assert sum(e.startswith("Reddit not checked") for e in result.errors) == 1

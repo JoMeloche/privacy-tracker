@@ -16,7 +16,7 @@ from typing import Any
 from pts.scanners.base import Finding, Scanner, ScanResult, register
 from pts.scanners.email import EMAIL_RE, EmailScanner
 from pts.scanners.harvest import DOMAIN_RE, HarvestScanner
-from pts.scanners.http import close_client, make_client
+from pts.scanners.http import close_client, make_client, setting
 from pts.scanners.people import Person, check_person, is_phone
 from pts.scanners.username import UsernameScanner
 
@@ -78,6 +78,18 @@ def name_to_usernames(name: str) -> list[str]:
     return list(seen)[:4]
 
 
+def _group_problems(problems: dict[str, list[str]]) -> list[str]:
+    """One line per distinct problem, naming the inputs it affected."""
+    lines = []
+    for message, inputs in problems.items():
+        if message.startswith("Reddit not checked"):
+            lines.append(message)  # the same for every username
+            continue
+        who = ", ".join(inputs[:3]) + (f" and {len(inputs) - 3} more" if len(inputs) > 3 else "")
+        lines.append(f"{who}: {message}")
+    return lines
+
+
 def _merge_lists(options: dict[str, Any], target: str) -> dict[str, list[str]]:
     entries = classify_entries(target or "")
     for kind in KINDS:
@@ -123,7 +135,7 @@ class EverythingScanner(Scanner):
         sub_opts = {k: v for k, v in options.items() if k not in KINDS}
         for email in entries["emails"]:
             local = email.split("@", 1)[0].lower()
-            opts = {**sub_opts, "check_local_part": local not in direct}
+            opts = {**sub_opts, "check_local_part": local not in direct, "quiet_missing_keys": True}
             jobs.append((email, "email", lambda e=email, o=opts: EmailScanner().run(e, o)))
         for user in entries["usernames"]:
             jobs.append((user, "username", lambda u=user: UsernameScanner().run(u, sub_opts)))
@@ -165,11 +177,15 @@ class EverythingScanner(Scanner):
 
         outcomes = await asyncio.gather(*(one(f) for _, _, f in jobs), return_exceptions=True)
         seen_accounts: set[str] = set()
+        problems: dict[str, list[str]] = {}  # message -> inputs it happened for
         for (label_, via, _), outcome in zip(jobs, outcomes, strict=True):
             if isinstance(outcome, BaseException):
-                result.errors.append(f"{label_}: {type(outcome).__name__}: {outcome}")
+                problems.setdefault(f"{type(outcome).__name__}: {outcome}", []).append(label_)
                 continue
-            result.errors.extend(f"{label_}: {e}" for e in outcome.errors)
+            for e in outcome.errors:
+                inputs = problems.setdefault(e, [])
+                if label_ not in inputs:
+                    inputs.append(label_)
             for f in outcome.findings:
                 if f.category == "summary":
                     continue
@@ -181,6 +197,13 @@ class EverythingScanner(Scanner):
                         f.title += " (guessed from the name, may be someone else)"
                 f.raw = {**f.raw, "input": label_, "via": f.raw.get("via") or via}
                 result.findings.append(f)
+
+        result.errors.extend(_group_problems(problems))
+        if entries["emails"] and not setting(options, "hibp_api_key"):
+            result.errors.append(
+                "Have I Been Pwned not used (optional, paid): set PTS_HIBP_API_KEY to add it "
+                "as a second breach source"
+            )
 
         by_kind = ", ".join(f"{len(v)} {k}" for k, v in entries.items() if v)
         result.findings.append(

@@ -29,11 +29,19 @@ SEARXNG_VERSION = "2026.12.16"  # commit date of SEARXNG_COMMIT
 SEARXNG_TARBALL = f"https://codeload.github.com/searxng/searxng/tar.gz/{SEARXNG_COMMIT}"
 DOCKER_PREFIX = Path("/opt/searxng")
 
+# Only plain web-search engines are loaded. Many of SearXNG's ~250 default engines and
+# plugins download data when they start (icon sets, tracker lists, radio station DNS);
+# on a slow or filtered network that kept the bundled instance from starting in time.
+WEB_ENGINES = ("duckduckgo", "bing", "brave", "mojeek", "startpage", "qwant", "google")
+
 SETTINGS_TEMPLATE = """\
 # Written by Privacy Trace Scanner. Edit PTS_* settings instead; this file is rewritten.
-use_default_settings: true
+use_default_settings:
+  engines:
+    keep_only: [{engines}]
 general:
   instance_name: "pts-search"
+  enable_metrics: false
 server:
   bind_address: "127.0.0.1"
   port: {port}
@@ -44,16 +52,18 @@ server:
 search:
   formats: [html, json]
   safe_search: 0
+  autocomplete: ""
+plugins: {{}}
 engines:
-  - name: bing
-    disabled: false
-  - name: brave
-    disabled: false
-  - name: mojeek
-    disabled: false
-  - name: startpage
-    disabled: false
+{engine_overrides}
 """
+
+
+def render_settings(port: int, secret: str) -> str:
+    overrides = "\n".join(f"  - name: {e}\n    disabled: false" for e in WEB_ENGINES)
+    return SETTINGS_TEMPLATE.format(
+        port=port, secret=secret, engines=", ".join(WEB_ENGINES), engine_overrides=overrides
+    )
 
 
 def _settings():
@@ -82,6 +92,10 @@ def searxng_python() -> Path | None:
     return None
 
 
+# talk to the local instance directly, even when HTTP(S)_PROXY is set for the container
+_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -93,40 +107,43 @@ class EmbeddedSearxng:
         self._lock = threading.Lock()
         self._proc: subprocess.Popen | None = None
         self._url: str | None = None
+        self._ready = False
+        self._log_path: Path | None = None
 
     def _healthy(self, url: str) -> bool:
         try:
-            with urllib.request.urlopen(f"{url}/healthz", timeout=2) as r:  # noqa: S310
+            with _NO_PROXY.open(f"{url}/healthz", timeout=2) as r:
                 return r.status == 200
         except OSError:
             return False
 
-    def _start(self) -> str | None:
-        python = searxng_python()
-        if python is None:
-            return None
-        if self._proc and self._proc.poll() is None and self._url and self._healthy(self._url):
-            return self._url
-        self.stop()
+    def _log_tail(self, lines: int = 6) -> str:
+        if not self._log_path or not self._log_path.exists():
+            return ""
+        tail = self._log_path.read_text(errors="replace").strip().splitlines()[-lines:]
+        return " | ".join(t.strip() for t in tail)[-600:]
 
+    def _launch(self, python: Path) -> None:
         home = Path(_settings().data_dir).expanduser().resolve() / "searxng"
-        home.mkdir(parents=True, exist_ok=True)
+        tmp = home / "tmp"  # private temp dir: SearXNG keeps sqlite caches there
+        tmp.mkdir(parents=True, exist_ok=True)
         secret_file = home / "secret"
         if not secret_file.exists():
             secret_file.write_text(secrets.token_hex(32))
             secret_file.chmod(0o600)
         port = _settings().searxng_port or _free_port()
         settings_path = home / "settings.yml"
-        settings_path.write_text(
-            SETTINGS_TEMPLATE.format(port=port, secret=secret_file.read_text().strip())
-        )
+        settings_path.write_text(render_settings(port, secret_file.read_text().strip()))
         env = {
             **os.environ,
             "SEARXNG_SETTINGS_PATH": str(settings_path),
             "SEARXNG_PORT": str(port),
             "SEARXNG_BIND_ADDRESS": "127.0.0.1",
+            "TMPDIR": str(tmp),
         }
-        log = open(home / "searxng.log", "ab")  # noqa: SIM115  (kept open for the child)
+        self._log_path = home / "searxng.log"
+        self._log_path.write_bytes(b"")  # one log per start, so the tail is about this run
+        log = open(self._log_path, "ab")  # noqa: SIM115  (kept open for the child)
         self._proc = subprocess.Popen(
             [str(python), "-m", "searx.webapp"],
             env=env,
@@ -135,17 +152,54 @@ class EmbeddedSearxng:
             stdin=subprocess.DEVNULL,
             start_new_session=True,
         )
-        url = f"http://127.0.0.1:{port}"
-        deadline = time.monotonic() + float(_settings().searxng_start_timeout)
-        while time.monotonic() < deadline:
+        self._url = f"http://127.0.0.1:{port}"
+        self._ready = False
+
+    def _start(self, wait: float | None = None) -> str | None:
+        python = searxng_python()
+        if python is None:
+            return None
+        if self._proc is None or self._proc.poll() is not None:
+            if self._proc is not None and not self._ready:
+                # it died while starting: report why, then allow a fresh start next time
+                tail = self._log_tail()
+                self._proc = None
+                raise RuntimeError(f"SearXNG stopped while starting: {tail}")
+            self._launch(python)
+        assert self._url is not None
+        if self._ready and self._healthy(self._url):
+            return self._url
+        # still starting (or became unhealthy): wait, but never kill a slow start; the next
+        # scan picks it up once it is ready
+        timeout = float(_settings().searxng_start_timeout) if wait is None else wait
+        deadline = time.monotonic() + timeout
+        while True:
             if self._proc.poll() is not None:
-                raise RuntimeError(f"SearXNG exited at start; see {home / 'searxng.log'}")
-            if self._healthy(url):
-                self._url = url
-                return url
+                tail = self._log_tail()
+                self._proc, self._ready = None, False
+                raise RuntimeError(f"SearXNG stopped: {tail}")
+            if self._healthy(self._url):
+                self._ready = True
+                return self._url
+            if time.monotonic() >= deadline:
+                break
             time.sleep(0.3)
-        self.stop()
-        raise RuntimeError(f"SearXNG did not start in time; see {home / 'searxng.log'}")
+        raise RuntimeError(
+            f"SearXNG is still starting after {timeout:.0f}s; it keeps starting in the "
+            f"background. Last log lines: {self._log_tail()}"
+        )
+
+    def warm_up(self) -> None:
+        """Start SearXNG in the background so it is ready before the first scan."""
+
+        def go() -> None:
+            try:
+                with self._lock:
+                    self._start(wait=0)
+            except Exception:  # noqa: BLE001,S110  (the first real search reports problems)
+                pass
+
+        threading.Thread(target=go, name="searxng-warmup", daemon=True).start()
 
     async def url(self) -> str | None:
         """Base URL of the running instance (starting it if needed), or None if not installed."""
@@ -157,7 +211,7 @@ class EmbeddedSearxng:
         return await asyncio.to_thread(locked)
 
     def stop(self) -> None:
-        proc, self._proc, self._url = self._proc, None, None
+        proc, self._proc, self._url, self._ready = self._proc, None, None, False
         if proc and proc.poll() is None:
             proc.terminate()
             try:

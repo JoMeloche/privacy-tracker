@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 from enum import StrEnum
 from typing import Any
 
@@ -52,11 +53,11 @@ def classify(site: Site, resp: httpx.Response) -> tuple[Status, str]:
     if site.check == "status":
         if 200 <= code < 300:
             return Status.found, ""
-        if code in (404, 410):
+        if code in site.missing_codes:
             return Status.missing, ""
         return Status.unknown, f"HTTP {code}"
     if site.check in ("json_empty", "json_key"):
-        if code in (404, 410):
+        if code in site.missing_codes:
             return Status.missing, ""
         if not 200 <= code < 300:
             return Status.unknown, f"HTTP {code}"
@@ -71,7 +72,7 @@ def classify(site: Site, resp: httpx.Response) -> tuple[Status, str]:
             return (Status.missing, "") if value is None else (Status.found, "")
         return (Status.missing, "") if value is not None else (Status.found, "")
     if site.check in ("text_absent", "text_present"):
-        if code in (404, 410):
+        if code in site.missing_codes:
             return Status.missing, ""
         if not 200 <= code < 300:
             return Status.unknown, f"HTTP {code}"
@@ -82,12 +83,46 @@ def classify(site: Site, resp: httpx.Response) -> tuple[Status, str]:
     raise ValueError(f"unknown check mode {site.check!r} for {site.name}")
 
 
+REDDIT_KEYS_NOTE = (
+    "Reddit not checked: it blocks scripts without an API key. Create a free 'script' app "
+    "at https://www.reddit.com/prefs/apps and set PTS_REDDIT_CLIENT_ID and "
+    "PTS_REDDIT_CLIENT_SECRET"
+)
+_reddit_tokens: dict[str, tuple[str, float]] = {}
+
+
+async def reddit_token(client: httpx.AsyncClient, client_id: str, secret: str) -> str:
+    """App-only OAuth token (client credentials), cached until shortly before it expires."""
+    cached = _reddit_tokens.get(client_id)
+    if cached and cached[1] > time.monotonic():
+        return cached[0]
+    resp = await client.post(
+        "https://www.reddit.com/api/v1/access_token",
+        data={"grant_type": "client_credentials"},
+        auth=(client_id, secret),
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    token = data["access_token"]
+    _reddit_tokens[client_id] = (token, time.monotonic() + int(data.get("expires_in", 3600)) - 60)
+    return token
+
+
 async def check_site(
     client: httpx.AsyncClient, site: Site, username: str, tokens: dict[str, str] | None = None
 ) -> tuple[Status, str]:
     if not site.accepts(username):
         return Status.skipped, "username not valid on this site"
+    tokens = tokens or {}
     headers = dict(site.headers)
+    if site.auth == "reddit":
+        cid, secret = tokens.get("REDDIT_CLIENT_ID"), tokens.get("REDDIT_CLIENT_SECRET")
+        if not (cid and secret):
+            return Status.skipped, REDDIT_KEYS_NOTE
+        try:
+            headers["Authorization"] = f"Bearer {await reddit_token(client, cid, secret)}"
+        except (httpx.HTTPError, KeyError, ValueError) as exc:
+            return Status.unknown, f"Reddit sign-in failed ({type(exc).__name__})"
     if site.token_env and (
         token := (tokens or {}).get(site.token_env) or os.environ.get(site.token_env)
     ):
@@ -119,8 +154,13 @@ class UsernameScanner(Scanner):
         wanted = options.get("sites")  # optional list of site names
         sites = [s for s in SITES if not wanted or s.name in wanted]
         tokens = dict(options.get("tokens") or {})
-        if (gh := setting(options, "github_token")) and "GITHUB_TOKEN" not in tokens:
-            tokens["GITHUB_TOKEN"] = gh
+        for key, name in (
+            ("GITHUB_TOKEN", "github_token"),
+            ("REDDIT_CLIENT_ID", "reddit_client_id"),
+            ("REDDIT_CLIENT_SECRET", "reddit_client_secret"),
+        ):
+            if key not in tokens and (value := setting(options, name)):
+                tokens[key] = value
         sem = asyncio.Semaphore(int(options.get("concurrency", 10)))
         client = make_client(options)
 
@@ -134,7 +174,7 @@ class UsernameScanner(Scanner):
         finally:
             await close_client(client, options)
 
-        for site, status, note in results:
+        for site, status, _ in results:
             if status is Status.found:
                 result.findings.append(
                     Finding(
@@ -150,8 +190,15 @@ class UsernameScanner(Scanner):
                         },
                     )
                 )
-            elif status is Status.unknown:
-                result.errors.append(f"{site.name}: inconclusive ({note})")
+
+        # one line for every site that couldn't answer, instead of one line per site
+        unknown = [
+            f"{site.name} ({note})" for site, status, note in results if status is Status.unknown
+        ]
+        if unknown:
+            result.errors.append(f"couldn't check {len(unknown)} site(s): {', '.join(unknown)}")
+        if any(note == REDDIT_KEYS_NOTE for _, _, note in results):
+            result.errors.append(REDDIT_KEYS_NOTE)
 
         inconclusive = sum(st is Status.unknown for _, st, _ in results)
         found = len(result.findings)

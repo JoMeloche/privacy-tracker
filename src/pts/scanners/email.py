@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
+import time
 from typing import Any
 from urllib.parse import quote
 
@@ -54,9 +55,41 @@ def _check(resp: httpx.Response, source: str) -> None:
 # ------------------------------------------------------------------ sources ---
 
 
-async def xposedornot(client: httpx.AsyncClient, email: str) -> list[Finding]:
+XON_SPACING = 1.2  # seconds between XposedOrNot calls (its limit is 2 per second per IP)
+XON_MAX_RETRY_WAIT = 20.0
+_xon_slots: dict[int, list] = {}  # event loop id -> [lock, time of last call]
+
+
+async def _xon_turn(spacing: float) -> None:
+    """Space XposedOrNot calls out across every email in this process."""
+    slot = _xon_slots.setdefault(id(asyncio.get_running_loop()), [asyncio.Lock(), 0.0])
+    async with slot[0]:
+        wait = slot[1] + spacing - time.monotonic()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        slot[1] = time.monotonic()
+
+
+async def xposedornot(
+    client: httpx.AsyncClient, email: str, spacing: float = XON_SPACING
+) -> list[Finding]:
     url = f"https://api.xposedornot.com/v1/breach-analytics?email={quote(email)}"
+    await _xon_turn(spacing)
     resp = await client.get(url)
+    if resp.status_code == 429:
+        try:
+            retry = float(resp.headers.get("retry-after", "0"))
+        except ValueError:
+            retry = 0.0
+        if 0 < retry <= XON_MAX_RETRY_WAIT:
+            await asyncio.sleep(retry)
+            await _xon_turn(spacing)
+            resp = await client.get(url)
+        if resp.status_code == 429:
+            raise Inconclusive(
+                "XposedOrNot: hourly or daily limit reached (25 per hour, 100 per day); "
+                "try this email again later"
+            )
     _check(resp, "XposedOrNot")
     if resp.status_code == 404:
         return []
@@ -245,7 +278,9 @@ class EmailScanner(Scanner):
         client = make_client(options)
         hibp_key = setting(options, "hibp_api_key")
         sources: dict[str, Any] = {
-            "XposedOrNot": xposedornot(client, email),
+            "XposedOrNot": xposedornot(
+                client, email, float(options.get("xon_spacing", XON_SPACING))
+            ),
             "Gravatar": gravatar(client, email),
             "keys.openpgp.org": pgp_key(client, email),
             "GitHub": github_commits(client, email, setting(options, "github_token")),
@@ -270,7 +305,7 @@ class EmailScanner(Scanner):
                     else:
                         result.findings.append(f)
         result.findings[:0] = breaches.values()
-        if not hibp_key:
+        if not hibp_key and not options.get("quiet_missing_keys"):
             result.errors.append(
                 "Have I Been Pwned skipped: set PTS_HIBP_API_KEY to add it as a breach source"
             )
@@ -289,7 +324,10 @@ class EmailScanner(Scanner):
                     f.title += " (same name as the email, may be someone else)"
                     f.raw["via"] = "email local part"
                     result.findings.append(f)
-            result.errors.extend(f"username '{local}': {e}" for e in sub.errors)
+            result.errors.extend(
+                e if e.startswith("Reddit not checked") else f"as username '{local}': {e}"
+                for e in sub.errors
+            )
 
         counts = {c: sum(f.category == c for f in result.findings) for c in ("breach", "account")}
         result.findings.append(
