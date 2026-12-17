@@ -12,6 +12,10 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 RUN pip install .
 
+# SearXNG, bundled: its own virtualenv, started by the app on 127.0.0.1 when a scan
+# needs web search. No second container. (AGPL-3.0, installed unmodified from upstream.)
+RUN pts setup-search --prefix /opt/searxng
+
 # Headless Chromium for data broker opt-out forms (shared path so the pts user can run it)
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN playwright install --with-deps chromium && chmod -R a+rX /ms-playwright

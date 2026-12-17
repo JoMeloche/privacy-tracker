@@ -35,7 +35,16 @@ class Settings(BaseSettings):
     # Optional API keys for scanners. Scans work without them, with fewer sources.
     hibp_api_key: str = ""  # Have I Been Pwned (paid): breaches and pastes for an email
     github_token: str = ""  # raises GitHub's rate limits for username and email checks
-    brave_api_key: str = ""  # Brave Search API: finds where your name, address, phone appear
+    brave_api_key: str = ""  # optional Brave Search API key, used when SearXNG can't answer
+
+    # Web search for the name/address/phone check. SearXNG is bundled and runs inside
+    # this app (`pts setup-search` installs it; the Docker image already has it).
+    search_engines: str = "searxng,brave,duckduckgo"  # tried in this order
+    searxng_embedded: bool = True
+    searxng_url: str = ""  # use an existing SearXNG instance instead of the bundled one
+    searxng_python: str = ""  # python of the SearXNG virtualenv; found automatically
+    searxng_port: int = 0  # 0 = pick a free port on 127.0.0.1
+    searxng_start_timeout: float = 30.0
 
     @property
     def oidc_enabled(self) -> bool:

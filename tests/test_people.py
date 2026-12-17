@@ -28,14 +28,16 @@ def test_build_queries():
     assert '"514-555-0199" OR "(514) 555-0199"' in queries
 
 
-async def test_no_key_gives_manual_links(make_http):
+async def test_no_engine_answers_gives_manual_links(make_http):
     errors = []
     client = make_http(lambda r: httpx.Response(500))
-    found = await check_person(client, Person(["Jo Meloche"]), {"brave_api_key": ""}, errors)
+    opts = {"search_engines": "searxng,brave,duckduckgo", "searxng_url": "http://sx.test",
+            "brave_api_key": ""}  # fmt: skip
+    found = await check_person(client, Person(["Jo Meloche"]), opts, errors)
     await client.aclose()
     assert found and all(f.category == "people.search_link" for f in found)
     assert found[0].source_url.startswith("https://duckduckgo.com/?q=")
-    assert any("PTS_BRAVE_API_KEY" in e for e in errors)
+    assert errors and "searxng" in errors[0] and "duckduckgo" in errors[0]
 
 
 async def test_web_search_flags_brokers_and_exposed_address(make_http):
@@ -77,7 +79,10 @@ async def test_web_search_flags_brokers_and_exposed_address(make_http):
     errors = []
     person = Person(["Jo Meloche"], ["123 Rue Main, Montreal"], ["514 555 0199"])
     found = await check_person(
-        client, person, {"brave_api_key": "k", "max_web_searches": 2}, errors
+        client,
+        person,
+        {"brave_api_key": "k", "max_web_searches": 2, "search_engines": "brave"},
+        errors,
     )
     await client.aclose()
 
@@ -91,14 +96,14 @@ async def test_web_search_flags_brokers_and_exposed_address(make_http):
     assert wp.category == "people.listing" and wp.severity == "medium"
     forum = by_url["https://forum.example.net/t/1"]
     assert forum.category == "people.mention" and forum.raw["exposed"] == ["phone"]
-    assert not errors
+    assert not errors and spokeo.raw["engine"] == "brave"
 
 
 async def test_everything_includes_people_check(make_http):
     client = make_http(lambda r: httpx.Response(404))
     result = await SCANNERS["everything"].run(
         "Jo Meloche\n123 Rue Main, Montreal",
-        {"http_client": client, "brave_api_key": "", "sites": []},
+        {"http_client": client, "search_engines": "duckduckgo", "sites": ["GitHub"]},
     )
     await client.aclose()
     links = [f for f in result.findings if f.category == "people.search_link"]

@@ -1,12 +1,11 @@
 """Where do my full name, home address and phone number show up?
 
 People-search sites block automated lookups, so instead of scraping them this runs
-exact-phrase web searches (Brave Search API, set PTS_BRAVE_API_KEY; the free monthly
-credit covers about 1,000 searches) and flags results on known data broker and
-people-search domains. Broker hits carry the removal catalog's broker id, so they
-can feed a data removal campaign.
+exact-phrase web searches (bundled SearXNG by default, then Brave with a key, then
+DuckDuckGo) and flags results on known data broker and people-search domains. Broker
+hits carry the removal catalog's broker id, so they can feed a removal campaign.
 
-Without a key it still returns ready-made search links so the check can be done by hand.
+Queries no engine could answer come back as ready-made search links to open by hand.
 """
 
 from __future__ import annotations
@@ -20,9 +19,8 @@ from urllib.parse import quote_plus, urlsplit
 import httpx
 
 from pts.scanners.base import Finding, Severity
-from pts.scanners.http import setting
+from pts.search import web_search
 
-BRAVE_URL = "https://api.search.brave.com/res/v1/web/search"
 # people-search sites, on top of the removal catalog's broker domains
 PEOPLE_SEARCH_DOMAINS = {
     "whitepages.com", "spokeo.com", "beenverified.com", "truepeoplesearch.com",
@@ -118,59 +116,32 @@ def _mentions(text: str, person: Person) -> list[str]:
     return hits
 
 
-async def brave_search(
-    client: httpx.AsyncClient, key: str, query: str, count: int = 20
-) -> list[dict]:
-    resp = await client.get(
-        BRAVE_URL,
-        params={"q": query, "count": count, "safesearch": "off"},
-        headers={"X-Subscription-Token": key, "Accept": "application/json"},
-    )
-    if resp.status_code == 429:
-        raise RuntimeError("Brave Search: rate limited")
-    if resp.status_code in (401, 403):
-        raise RuntimeError("Brave Search: API key rejected")
-    resp.raise_for_status()
-    return ((resp.json() or {}).get("web") or {}).get("results") or []
-
-
 async def check_person(
     client: httpx.AsyncClient, person: Person, options: dict[str, Any], errors: list[str]
 ) -> list[Finding]:
     queries = build_queries(person)[: int(options.get("max_web_searches", 12))]
     if not queries:
         return []
-    key = setting(options, "brave_api_key")
-    if not key:
-        errors.append(
-            "Name/address/phone web search skipped: set PTS_BRAVE_API_KEY "
-            "(Brave Search API, free monthly credit). Manual search links are listed instead."
-        )
-        return [
-            Finding(
-                category="people.search_link",
-                title=f"Search by hand: {label}",
-                value=query,
-                severity=Severity.info,
-                source_url=f"https://duckduckgo.com/?q={quote_plus(query)}",
-                raw={"query": query},
-            )
-            for label, query in queries
-        ]
-
     lookup = broker_lookup()
     sem = asyncio.Semaphore(2)
 
     async def run(label: str, query: str):
         async with sem:
-            return label, query, await brave_search(client, key, query)
+            results, engine = await web_search(client, query, options)
+            return label, query, results, engine
 
     findings: dict[str, Finding] = {}
-    for outcome in await asyncio.gather(*(run(*q) for q in queries), return_exceptions=True):
+    failed: list[tuple[str, str]] = []
+    engines: set[str] = set()
+    outcomes = await asyncio.gather(*(run(*q) for q in queries), return_exceptions=True)
+    for (label, query), outcome in zip(queries, outcomes, strict=True):
         if isinstance(outcome, BaseException):
-            errors.append(f"web search: {outcome}")
+            failed.append((label, query))
+            if not any(str(outcome) in e for e in errors):
+                errors.append(f"web search failed: {outcome}")
             continue
-        label, query, results = outcome
+        label, query, results, engine = outcome
+        engines.add(engine)
         for r in results:
             url = r.get("url") or ""
             if not url or url in findings:
@@ -200,4 +171,17 @@ async def check_person(
                     "snippet": text[:300],
                 },
             )
-    return sorted(findings.values(), key=lambda f: (f.severity != Severity.high, f.value))
+    for f in findings.values():
+        f.raw["engine"] = ", ".join(sorted(engines))
+    links = [
+        Finding(
+            category="people.search_link",
+            title=f"Search by hand: {label}",
+            value=query,
+            severity=Severity.info,
+            source_url=f"https://duckduckgo.com/?q={quote_plus(query)}",
+            raw={"query": query},
+        )
+        for label, query in failed
+    ]
+    return sorted(findings.values(), key=lambda f: (f.severity != Severity.high, f.value)) + links
