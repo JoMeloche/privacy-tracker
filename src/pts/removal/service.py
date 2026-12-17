@@ -14,7 +14,7 @@ from sqlalchemy.orm import selectinload
 
 from pts import audit
 
-from .catalog import Broker, Catalog, Field_, Law, MethodType, RemovalMethod
+from .catalog import Broker, Catalog, Field_, Law, MethodType, RemovalMethod, site_broker
 from .config import RemovalSettings
 from .forms import SUCCESS_TEXT, FormEngine, FormOutcome
 from .letters import DEADLINE_DAYS, REGULATORS, new_ref, render_followup, render_request
@@ -33,6 +33,13 @@ from .profile import ProfileCipher, SubjectProfile
 from .replies import IncomingEmail, ReplyKind, classify, extract_links
 
 log = logging.getLogger(__name__)
+
+# Task titles for sites that came from a scan rather than the catalog.
+SITE_TASK_TITLES = {
+    "site": "Ask {} to remove your listing",
+    "account": "Review your account on {}",
+    "breach": "Ask {} to delete your data (breached service)",
+}
 
 
 def utcnow() -> dt.datetime:
@@ -276,11 +283,16 @@ class RemovalService:
         if reasons:
             steps += "\n\nAutomation stopped because: " + "; ".join(reasons)
         fields = [f.value for f in method.required_fields] or ["full_name", "email"]
+        site_kind = broker.id.split("-", 1)[0] if site_broker(broker.id) else None
+        title = SITE_TASK_TITLES.get(site_kind, "Finish the opt-out on {}").format(broker.name)
+        if site_kind:
+            # Sites added from a scan: open the exact page the scan found.
+            url = profile.value(Field_.profile_url, broker.id) or url
         await self._task(
             req,
             camp,
             kind,
-            f"Finish the opt-out on {broker.name}",
+            title,
             steps,
             url,
             {"fields": fields, "search_url": str(broker.search_url) if broker.search_url else None},

@@ -15,6 +15,11 @@
     <a href="/scans/{{ job.id }}/report.html">HTML</a> ·
     <a href="/scans/{{ job.id }}/report.csv">CSV</a> ·
     <a href="/scans/{{ job.id }}/report.json">JSON</a></p>
+  {% set removable = job.result.findings | selectattr("category", "in", ["people.listing", "account", "breach"]) | list %}
+  {% if removable %}
+  <p class="row card notice"><span>{{ removable | length }} finding(s) can be turned into removal requests.</span>
+    <a class="button primary" href="/removal/from-scan/{{ job.id }}">Request removal</a></p>
+  {% endif %}
   {% if job.result.errors %}<ul class="error">{% for e in job.result.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
   <table>
     {% set multi = job.scanner == "everything" %}

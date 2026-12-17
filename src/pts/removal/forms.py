@@ -168,7 +168,13 @@ class FormEngine:
             launch: dict[str, Any] = {"headless": self.settings.browser_headless}
             if self.settings.browser_executable:
                 launch["executable_path"] = self.settings.browser_executable
-            browser = await pw.chromium.launch(**launch)
+            try:
+                browser = await pw.chromium.launch(**launch)
+            except PWError as e:
+                first = e.message.splitlines()[0] if e.message else str(e)
+                return FormResult(
+                    FormOutcome.manual, f"headless browser unavailable: {first}", values
+                )
             try:
                 ctx = await browser.new_context(
                     locale="en-US", viewport={"width": 1280, "height": 1600}

@@ -173,3 +173,10 @@ async def test_unreachable_site_becomes_manual(engine, prof):
     b = broker("http://127.0.0.1:9", "x.html", required=["email"])
     res = await engine.submit(b, b.methods[0], prof, dry_run=False)
     assert res.outcome is FormOutcome.manual and "browser automation failed" in res.reason
+
+
+async def test_missing_browser_becomes_manual(settings, prof, tmp_path):
+    engine = FormEngine(settings.model_copy(update={"browser_executable": str(tmp_path / "nope")}))
+    b = broker("http://127.0.0.1:9", "x.html", required=["email"])
+    res = await engine.submit(b, b.methods[0], prof, dry_run=True)
+    assert res.outcome is FormOutcome.manual and "browser unavailable" in res.reason
