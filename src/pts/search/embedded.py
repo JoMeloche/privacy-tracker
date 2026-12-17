@@ -25,6 +25,7 @@ from pathlib import Path
 
 # Pinned SearXNG release (commit on master). Bump deliberately: test a scan afterwards.
 SEARXNG_COMMIT = "8394d4f5bd83c6ef9487d03c2eace3f5b71047f7"
+SEARXNG_VERSION = "2026.12.16"  # commit date of SEARXNG_COMMIT
 SEARXNG_TARBALL = f"https://codeload.github.com/searxng/searxng/tar.gz/{SEARXNG_COMMIT}"
 DOCKER_PREFIX = Path("/opt/searxng")
 
@@ -200,6 +201,17 @@ def install(prefix: Path | None = None, source: str = SEARXNG_TARBALL) -> Path:
             with tarfile.open(archive) as tar:
                 tar.extractall(tmp, filter="data")
             src = next(p for p in Path(tmp).iterdir() if p.is_dir())
+        frozen = src / "searx" / "version_frozen.py"
+        if not frozen.exists() and not (src / ".git").exists():
+            # SearXNG reads its version from git; a source archive has none, so freeze it
+            short = SEARXNG_COMMIT[:7]
+            frozen.write_text(
+                f'VERSION_STRING = "{SEARXNG_VERSION}+{short}"\n'
+                f'VERSION_TAG = "{SEARXNG_VERSION}+{short}"\n'
+                f'DOCKER_TAG = "{SEARXNG_VERSION}-{short}"\n'
+                'GIT_URL = "https://github.com/searxng/searxng"\n'
+                'GIT_BRANCH = "master"\n'
+            )
         run(*pip, "-r", src / "requirements.txt")
         run(*pip, "--use-pep517", "--no-build-isolation", src)
     run(python, "-c", "import searx, flask, lxml")  # webapp itself exits without settings
