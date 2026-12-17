@@ -54,7 +54,7 @@ def test_json():
 def test_csv_escapes_formulas():
     rows = list(csv.reader(io.StringIO(reports.to_csv(sample()))))
     assert rows[0] == reports.CSV_FIELDS
-    assert rows[2][5] == "'=1+1"
+    assert rows[2][6] == "'=1+1"
 
 
 def test_html_escapes_and_links():

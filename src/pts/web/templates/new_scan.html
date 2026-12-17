@@ -9,7 +9,13 @@
         {% for s in scanners %}<option value="{{ s.name }}" data-kind="{{ s.target_kind }}">{{ s.title }}</option>{% endfor %}
       </select>
     </label>
-    <label id="target-field">Target (username, domain or email) <input name="target"></label>
+    <label id="target-field">Target (username, domain or email) <input name="target" id="target-input"></label>
+    <label id="mixed-field" hidden>What should we look for?
+      <textarea name="target" id="mixed-input" rows="6" maxlength="1000"
+        placeholder="One per line, for example:&#10;jo@example.com&#10;jo.work@example.org&#10;jomeloche&#10;Jo Meloche&#10;123 Main St, Montreal QC&#10;+1 514 555 0199&#10;example.com"></textarea>
+      <span class="muted">Emails, usernames, full names, home addresses, phone numbers and domains you own.
+        Each line is detected and sent to the right checks.</span>
+    </label>
     <label id="file-field" hidden>File <input type="file" name="file"></label>
     <label>Why are you running this scan? <textarea name="purpose" required rows="2"
       placeholder="e.g. Auditing my own online footprint"></textarea></label>
@@ -20,9 +26,13 @@
 <script>
   const sel = document.getElementById("scanner");
   function sync() {
-    const file = sel.selectedOptions[0].dataset.kind === "file";
-    document.getElementById("file-field").hidden = !file;
-    document.getElementById("target-field").hidden = file;
+    const kind = sel.selectedOptions[0].dataset.kind;
+    document.getElementById("file-field").hidden = kind !== "file";
+    document.getElementById("target-field").hidden = kind === "file" || kind === "mixed";
+    document.getElementById("mixed-field").hidden = kind !== "mixed";
+    // only the visible box is submitted
+    document.getElementById("target-input").disabled = kind === "mixed";
+    document.getElementById("mixed-input").disabled = kind !== "mixed";
   }
   sel.addEventListener("change", sync); sync();
 </script>

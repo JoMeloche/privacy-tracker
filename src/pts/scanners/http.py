@@ -25,3 +25,15 @@ def make_client(options: dict[str, Any] | None = None, **kw: Any) -> httpx.Async
 async def close_client(client: httpx.AsyncClient, options: dict[str, Any] | None) -> None:
     if (options or {}).get("http_client") is not client:
         await client.aclose()
+
+
+def setting(options: dict[str, Any] | None, name: str) -> str:
+    """Read an optional scanner setting (API key), from options first, then PTS_* settings."""
+    if value := (options or {}).get(name):
+        return str(value)
+    try:
+        from pts.config import get_settings
+
+        return str(getattr(get_settings(), name, "") or "")
+    except Exception:  # noqa: BLE001  (settings are optional for scanners)
+        return ""

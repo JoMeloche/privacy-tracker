@@ -13,6 +13,7 @@ It runs two ways:
 
 ```bash
 pipx install git+https://github.com/JoMeloche/privacy-tracker
+pts setup-search     # one time: installs the bundled SearXNG search engine
 pts serve            # opens on http://127.0.0.1:8000
 ```
 

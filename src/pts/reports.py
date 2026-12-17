@@ -44,7 +44,7 @@ def to_json(results: ScanResult | Iterable[ScanResult]) -> str:
     )
 
 
-CSV_FIELDS = ["scanner", "target", "severity", "category", "title", "value", "source_url"]
+CSV_FIELDS = ["scanner", "target", "input", "severity", "category", "title", "value", "source_url"]
 
 
 def _csv_safe(value: str) -> str:
@@ -64,6 +64,7 @@ def to_csv(results: ScanResult | Iterable[ScanResult]) -> str:
                     for x in (
                         r.scanner,
                         r.target,
+                        f.raw.get("input", ""),
                         f.severity.value,
                         f.category,
                         f.title,

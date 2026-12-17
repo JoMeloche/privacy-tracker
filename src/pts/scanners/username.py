@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 
 from pts.scanners.base import Finding, Scanner, ScanResult, Severity, register
-from pts.scanners.http import close_client, make_client
+from pts.scanners.http import close_client, make_client, setting
 from pts.scanners.username_sites import SITES, Site
 
 
@@ -118,12 +118,15 @@ class UsernameScanner(Scanner):
 
         wanted = options.get("sites")  # optional list of site names
         sites = [s for s in SITES if not wanted or s.name in wanted]
+        tokens = dict(options.get("tokens") or {})
+        if (gh := setting(options, "github_token")) and "GITHUB_TOKEN" not in tokens:
+            tokens["GITHUB_TOKEN"] = gh
         sem = asyncio.Semaphore(int(options.get("concurrency", 10)))
         client = make_client(options)
 
         async def one(site: Site) -> tuple[Site, Status, str]:
             async with sem:
-                status, note = await check_site(client, site, username, options.get("tokens"))
+                status, note = await check_site(client, site, username, tokens)
                 return site, status, note
 
         try:

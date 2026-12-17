@@ -18,6 +18,8 @@ SCANNER_MODULES: list[str] = [
     "pts.scanners.username",
     "pts.scanners.harvest",
     "pts.scanners.metadata",
+    "pts.scanners.email",
+    "pts.scanners.everything",
 ]
 
 for _mod in SCANNER_MODULES:

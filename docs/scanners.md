@@ -10,7 +10,32 @@ turns one or many results into a downloadable report, served at
 |---|---|---|
 | `username` | username | Checks 35 sites (developer, social, creative, gaming) for the username. Uses public JSON APIs where possible, detects rate limits and bot challenges and reports them as inconclusive rather than guessing. |
 | `harvest` | domain | Subdomains from certificate transparency (crt.sh, CertSpotter fallback) with DNS resolution; A/AAAA/MX/NS/TXT/SOA/CAA/DMARC records; SPF/DMARC posture warnings; emails from SOA/DMARC records and the domain's own public pages (home, contact, about, security.txt...). Written from scratch, no theHarvester code. |
+| `email` | email | Breaches (XposedOrNot, plus Have I Been Pwned with `PTS_HIBP_API_KEY`), Gravatar profile, published PGP key, public GitHub commits made with the address, and username discovery on the part before the @ (skipped for role addresses like info@). |
+| `everything` | mixed text | One search for many inputs: emails, usernames, full names, home addresses, phone numbers and domains, one per line. Each line is detected and sent to the right checks. Full names are turned into likely usernames. Names, addresses and phones are searched on the web and results on people-search/data broker sites are flagged, with the removal catalog's broker id when known. Queries no search engine could answer come back as ready-made search links. |
 | `metadata` | file path | Runs ExifTool and flags GPS coordinates (high), author/owner names, device serials, local file paths, location names (medium), device/software (low). `strip_metadata()` writes a cleaned copy. |
+
+## Web search (SearXNG, bundled)
+
+The name/address/phone check uses [SearXNG](https://github.com/searxng/searxng), a
+metasearch engine that queries DuckDuckGo, Bing, Brave, Mojeek, Startpage and others.
+It is bundled: the Docker image installs it into `/opt/searxng`, and whichever process
+runs scans (the worker, or the app in local mode) starts it on demand on
+`127.0.0.1` only. No second container and no API key.
+
+- Single-machine install: run `pts setup-search` once (installs a pinned SearXNG into
+  its own virtualenv under the data dir, so its dependencies never clash with the app's).
+- Order of engines: `PTS_SEARCH_ENGINES` (default `searxng,brave,duckduckgo`). Brave is
+  skipped without `PTS_BRAVE_API_KEY`. DuckDuckGo is scraped from its HTML page as a last
+  resort (it has no API and shows captchas after a burst of queries).
+- `PTS_SEARXNG_URL` uses an existing SearXNG instead (it must allow `format=json`).
+- Logs and generated settings: `<data dir>/searxng/`.
+- SearXNG is AGPL-3.0 and is installed unmodified from upstream (pinned commit in
+  `pts/search/embedded.py`).
+
+## API keys
+
+All optional, set in `.env`: `PTS_HIBP_API_KEY`, `PTS_GITHUB_TOKEN`, `PTS_BRAVE_API_KEY`.
+They can also be passed per scan as options `brave_api_key`, `hibp_api_key`, `github_token`.
 
 ## Options
 

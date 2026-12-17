@@ -1,4 +1,5 @@
-"""Command line: ``pts serve`` (single-machine install), ``pts worker``, ``pts create-admin``."""
+"""Command line: ``pts serve`` (single-machine install), ``pts worker``, ``pts setup-search``,
+``pts create-admin``."""
 
 import argparse
 import asyncio
@@ -21,6 +22,12 @@ def main() -> None:
 
     sub.add_parser("worker", help="run the background job worker (server mode)")
 
+    search = sub.add_parser(
+        "setup-search", help="install the bundled SearXNG search engine (one time)"
+    )
+    search.add_argument("--prefix", help="virtualenv folder (default: inside the data dir)")
+    search.add_argument("--source", help="SearXNG tarball URL or local checkout (default: pinned)")
+
     admin = sub.add_parser("create-admin", help="create or reset a password admin account")
     admin.add_argument("email")
 
@@ -37,6 +44,14 @@ def main() -> None:
         from pts.jobs.worker import WorkerSettings
 
         run_worker(WorkerSettings)
+    elif args.cmd == "setup-search":
+        from pathlib import Path
+
+        from pts.search.embedded import install
+
+        kwargs = {"source": args.source} if args.source else {}
+        prefix = install(Path(args.prefix) if args.prefix else None, **kwargs)
+        print(f"SearXNG is installed in {prefix}. Scans will start it when needed.")
     elif args.cmd == "create-admin":
         import getpass
 
