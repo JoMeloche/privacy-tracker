@@ -3,7 +3,7 @@ __pycache__/
 *.pyc
 .env
 *.db
-data/
+/data/
 .pytest_cache/
 .ruff_cache/
 dist/
