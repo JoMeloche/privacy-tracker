@@ -10,6 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+      - run: sudo apt-get update && sudo apt-get install -y libimage-exiftool-perl
       - run: uv venv && uv pip install -e '.[dev]'
       - run: uv run ruff check . && uv run ruff format --check .
       - run: uv run pytest -q

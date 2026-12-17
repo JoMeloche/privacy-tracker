@@ -4,18 +4,18 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pts import audit
+from pts import audit, reports
 from pts.auth.csrf import verify_csrf
 from pts.auth.deps import current_user, require_admin
 from pts.config import get_settings
 from pts.db import get_session
 from pts.jobs.queue import enqueue
 from pts.models import AuditLog, Role, ScanJob, User
-from pts.scanners import SCANNERS
+from pts.scanners import SCANNERS, ScanResult
 from pts.web.templating import render
 
 router = APIRouter()
@@ -132,6 +132,30 @@ async def scan_detail(
     if job is None or (job.user_id != user.id and not user.is_admin):
         raise HTTPException(404, "Scan not found")
     return render(request, "scan_detail.html", user=user, job=job)
+
+
+@router.get("/scans/{job_id}/report.{fmt}")
+async def scan_report(
+    job_id: uuid.UUID,
+    fmt: str,
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    if fmt not in reports.FORMATS:
+        raise HTTPException(404, "Unknown report format")
+    job = await session.get(ScanJob, job_id)
+    if job is None or (job.user_id != user.id and not user.is_admin):
+        raise HTTPException(404, "Scan not found")
+    if not job.result:
+        raise HTTPException(409, "This scan has no results yet")
+    result = ScanResult.model_validate(job.result)
+    body, media_type = reports.export(result, fmt)
+    filename = f"pts-{job.scanner}-{str(job.id)[:8]}.{fmt}"
+    return Response(
+        body,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/admin/users", response_class=HTMLResponse)

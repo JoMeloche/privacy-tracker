@@ -1,5 +1,6 @@
 import re
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -65,3 +66,13 @@ def login(client, email="admin@example.com", password="correct horse battery"):
         data={"email": email, "password": password, "csrf": csrf_from(page.text), "next": "/"},
         follow_redirects=False,
     )
+
+
+@pytest.fixture
+def make_http():
+    """Build an httpx client backed by a handler function (no network) for scanner tests."""
+
+    def factory(handler):
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=True)
+
+    return factory

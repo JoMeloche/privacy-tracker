@@ -81,6 +81,8 @@ src/pts/
   removal/          Automated data removal requests
 ```
 
+Built-in scanners (username discovery, OSINT harvesting, file metadata) are described in [docs/scanners.md](docs/scanners.md).
+
 **Adding a scanner:** subclass `pts.scanners.base.Scanner`, decorate it with `@register`, and add the module to `SCANNER_MODULES`. The worker calls `await scanner.run(target, options)` and stores the returned `ScanResult`.
 
 **Adding a feature package:** register its models in `pts.models._FEATURE_MODEL_MODULES`, its router in `pts.app.FEATURE_ROUTERS` (mounted at `/<feature>`), and its background jobs in `pts.jobs.registry`.
