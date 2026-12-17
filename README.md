@@ -60,6 +60,10 @@ All settings are environment variables prefixed `PTS_` (see `src/pts/config.py` 
 | `PTS_OIDC_*` | empty | SSO, see above |
 | `PTS_LOCAL_LOGIN_ENABLED` | `true` | Show the email and password form |
 
+## Data removal
+
+The **Data removal** page sends deletion requests to data brokers for you. It emails GDPR, CCPA, US state law or PIPEDA requests from your own mailbox, fills in opt-out forms with a headless browser, reads replies over IMAP, opens confirmation links, and sends follow-ups when legal deadlines pass. Captchas, ID checks and phone checks show up as tasks on your to-do list. It starts in **dry-run mode**, so nothing is sent until you set `PTS_REMOVAL_DRY_RUN=false`. See [docs/removal.md](docs/removal.md) for setup.
+
 ## Architecture
 
 ```

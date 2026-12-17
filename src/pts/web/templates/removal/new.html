@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}New removal campaign · Privacy Trace Scanner{% endblock %}
+{% block content %}
+<h1>New removal campaign</h1>
+{% include "removal/_banner.html" %}
+<form class="card stack" method="post" action="/removal/new">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Campaign name <input name="name" value="My removal requests"></label>
+  <p class="muted">Each broker only receives the details it needs to find your record. Your profile is stored encrypted when <code>PTS_REMOVAL_PROFILE_KEY</code> is set.</p>
+  <div class="row">
+    <label>First name <input name="first_name" required></label>
+    <label>Middle name <input name="middle_name"></label>
+    <label>Last name <input name="last_name" required></label>
+  </div>
+  <label>Other names you've used (comma-separated) <input name="aliases"></label>
+  <label>Email addresses (first one is used for replies from brokers) <textarea name="emails" rows="2" required></textarea></label>
+  <label>Phone numbers <textarea name="phones" rows="2"></textarea></label>
+  <label>Street address <input name="street"></label>
+  <div class="row">
+    <label>City <input name="city"></label>
+    <label>State / province (2-letter code) <input name="state" maxlength="3"></label>
+    <label>Postal code <input name="postal_code"></label>
+    <label>Country (2-letter code) <input name="country" value="US" maxlength="2"></label>
+  </div>
+  <label>Date of birth <input name="dob" type="date"></label>
+  <label>Listing URLs you found about yourself, one per line. They're matched to brokers automatically.
+    <textarea name="listing_urls" rows="4" placeholder="https://www.spokeo.com/..."></textarea></label>
+  <fieldset class="stack">
+    <legend>Brokers</legend>
+    {% for b in brokers %}
+    <label style="flex-direction:row;gap:.5rem;align-items:center">
+      <input type="checkbox" name="brokers" value="{{ b.id }}" checked>
+      {{ b.name }} <span class="muted">· {{ b.methods[0].type.value | replace("_", " ") }}{% if not b.methods | selectattr("automatable") | list %} · needs you{% endif %}</span>
+    </label>
+    {% endfor %}
+  </fieldset>
+  <button class="button primary">{% if dry_run %}Prepare requests (dry run){% else %}Send removal requests{% endif %}</button>
+</form>
+{% endblock %}

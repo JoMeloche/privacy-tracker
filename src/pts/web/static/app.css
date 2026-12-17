@@ -24,3 +24,6 @@ th, td { text-align:left; padding:.6rem .8rem; border-bottom:1px solid var(--lin
 .status.succeeded { background:#d1fadf; color:#05603a; } .status.failed { background:#fee4e2; color:#912018; } .status.running { background:#d1e0ff; color:#1d3fa8; }
 .sev.high { background:#fee4e2; color:#912018; } .sev.medium { background:#fef0c7; color:#93370d; } .sev.low { background:#d1e0ff; color:#1d3fa8; }
 form.inline { display:flex; gap:.5rem; align-items:center; } form.inline label { flex-direction:row; align-items:center; }
+.notice { padding:.75rem 1rem; margin:1rem 0; }
+.status.sent, .status.awaiting_confirmation { background:#d1e0ff; color:#1d3fa8; }
+.status.completed { background:#d1fadf; color:#05603a; } .status.rejected, .status.needs_info, .status.manual { background:#fef0c7; color:#93370d; }

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}{{ campaign.name }} · Data removal{% endblock %}
+{% block content %}
+<div class="row">
+  <h1>{{ campaign.name }}</h1>
+  <form method="post" action="/removal/campaigns/{{ campaign.id }}/run"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button">Retry pending</button></form>
+</div>
+{% include "removal/_banner.html" %}
+{% if unmatched %}<p class="error">{{ unmatched }} listing URL(s) didn't match any broker in the catalog.</p>{% endif %}
+<table>
+  <thead><tr><th>Broker</th><th>Status</th><th>Route</th><th>Sent</th><th>Deadline</th><th>Follow-ups</th><th>Notes</th></tr></thead>
+  <tbody>
+  {% for r in campaign.requests %}
+    <tr>
+      <td>{{ names.get(r.broker_id, r.broker_id) }}</td>
+      <td><span class="status {{ r.status.value }}">{{ r.status.value | replace("_", " ") }}</span></td>
+      <td>{{ (r.method_type or "") | replace("_", " ") }}{% if r.law and r.law != "generic" %} · {{ r.law | upper }}{% endif %}</td>
+      <td>{{ r.sent_at.strftime("%Y-%m-%d") if r.sent_at else "" }}</td>
+      <td>{{ r.deadline_at.strftime("%Y-%m-%d") if r.deadline_at else "" }}</td>
+      <td>{{ r.followup_count or "" }}</td>
+      <td class="muted">{{ r.status_reason or "" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<form class="card stack" method="post" action="/removal/campaigns/{{ campaign.id }}/urls" style="margin-top:1.5rem">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Add listing URLs you found (one per line). Requests waiting on them are retried.
+    <textarea name="listing_urls" rows="3"></textarea></label>
+  <button class="button">Add and retry</button>
+</form>
+{% endblock %}

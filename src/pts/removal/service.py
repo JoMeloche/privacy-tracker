@@ -1,0 +1,637 @@
+"""Orchestrates removal requests: choose a method, send, track, follow up."""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import uuid
+from collections.abc import Callable, Sequence
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from pts import audit
+
+from .catalog import Broker, Catalog, Field_, Law, MethodType, RemovalMethod
+from .config import RemovalSettings
+from .forms import SUCCESS_TEXT, FormEngine, FormOutcome
+from .letters import DEADLINE_DAYS, REGULATORS, new_ref, render_followup, render_request
+from .mailer import Mailer, MailerError, OutgoingEmail
+from .models import (
+    OPEN_STATUSES,
+    ManualTask,
+    RemovalCampaign,
+    RemovalEvent,
+    RemovalRequest,
+    RequestStatus,
+    TaskKind,
+    TaskStatus,
+)
+from .profile import ProfileCipher, SubjectProfile
+from .replies import IncomingEmail, ReplyKind, classify, extract_links
+
+log = logging.getLogger(__name__)
+
+
+def utcnow() -> dt.datetime:
+    return dt.datetime.now(dt.UTC)
+
+
+def _aware(d: dt.datetime | None) -> dt.datetime | None:
+    # SQLite returns naive datetimes; treat them as UTC.
+    return d.replace(tzinfo=dt.UTC) if d is not None and d.tzinfo is None else d
+
+
+class RemovalService:
+    def __init__(
+        self,
+        session: AsyncSession,
+        settings: RemovalSettings,
+        catalog: Catalog,
+        mailer: Mailer,
+        forms: FormEngine | None = None,
+        http: Callable[[], httpx.AsyncClient] | None = None,
+        clock: Callable[[], dt.datetime] = utcnow,
+    ):
+        self.s = session
+        self.settings = settings
+        self.catalog = catalog
+        self.mailer = mailer
+        self.forms = forms or FormEngine(settings)
+        self.http = http or (lambda: httpx.AsyncClient(follow_redirects=True, timeout=30))
+        self.now = clock
+        self.cipher = ProfileCipher(
+            settings.profile_key.get_secret_value() if settings.profile_key else None
+        )
+
+    # ------------------------------------------------------------ campaigns
+    async def create_campaign(
+        self,
+        owner_id: uuid.UUID,
+        name: str,
+        profile: SubjectProfile,
+        broker_ids: Sequence[str] | None = None,
+    ) -> RemovalCampaign:
+        ids = list(broker_ids) if broker_ids else [b.id for b in self.catalog.brokers]
+        for bid in ids:
+            self.catalog.get(bid)  # KeyError for unknown ids
+        camp = RemovalCampaign(owner_id=owner_id, name=name, profile_blob=self.cipher.dump(profile))
+        camp.requests = [
+            RemovalRequest(broker_id=bid, ref=new_ref(), message_ids=[]) for bid in ids
+        ]
+        self.s.add(camp)
+        await self.s.flush()
+        await audit.record(
+            self.s,
+            "removal.campaign_created",
+            commit=False,
+            user_id=owner_id,
+            target=f"removal_campaign:{camp.id}",
+            detail={"brokers": ids},
+        )
+        return camp
+
+    def profile_of(self, camp: RemovalCampaign) -> SubjectProfile:
+        return self.cipher.load(camp.profile_blob)
+
+    async def update_profile(self, camp: RemovalCampaign, profile: SubjectProfile) -> None:
+        camp.profile_blob = self.cipher.dump(profile)
+        # Requests blocked on missing info can be retried now.
+        for r in camp.requests:
+            if r.status is RequestStatus.needs_info:
+                r.status = RequestStatus.pending
+                for t in r.tasks:
+                    if t.kind is TaskKind.missing_info and t.status is TaskStatus.open:
+                        t.status, t.completed_at = TaskStatus.done, self.now()
+
+    async def load_campaign(self, campaign_id: uuid.UUID) -> RemovalCampaign:
+        q = (
+            select(RemovalCampaign)
+            .where(RemovalCampaign.id == campaign_id)
+            .options(selectinload(RemovalCampaign.requests).selectinload(RemovalRequest.tasks))
+        )
+        return (await self.s.execute(q)).scalar_one()
+
+    async def run_campaign(self, campaign_id: uuid.UUID) -> None:
+        camp = await self.load_campaign(campaign_id)
+        profile = self.profile_of(camp)
+        for req in camp.requests:
+            if req.status is RequestStatus.pending:
+                try:
+                    await self.process(req, camp, profile)
+                except Exception as e:  # one broker failing must not stop the rest
+                    log.exception("removal request %s failed", req.id)
+                    await self._set(req, RequestStatus.failed, f"{type(e).__name__}: {e}")
+                await self.s.commit()
+
+    # -------------------------------------------------------------- process
+    async def process(
+        self, req: RemovalRequest, camp: RemovalCampaign, profile: SubjectProfile
+    ) -> None:
+        broker = self.catalog.get(req.broker_id)
+        reasons: list[str] = []
+        missing: set[Field_] = set()
+        for method in broker.methods:
+            if not method.automatable:
+                continue
+            gaps = profile.missing(method.required_fields, broker.id)
+            if gaps:
+                missing.update(gaps)
+                reasons.append(f"{method.type}: missing {', '.join(gaps)}")
+                continue
+            if method.type is MethodType.email:
+                await self._send_email(req, camp, broker, method, profile)
+                return
+            if method.type is MethodType.web_form:
+                if await self._submit_form(req, camp, broker, method, profile, reasons):
+                    return
+        # Nothing automatable worked: hand over to the user.
+        await self._manual_fallback(req, camp, broker, profile, reasons, missing)
+
+    async def _send_email(self, req, camp, broker: Broker, method: RemovalMethod, profile) -> None:
+        letter = render_request(broker, method, profile, ref=req.ref)
+        try:
+            sent = await self.mailer.send(
+                OutgoingEmail(to=method.email, subject=letter.subject, body=letter.body)
+            )
+        except MailerError as e:
+            await self._set(req, RequestStatus.failed, f"email not sent: {e}")
+            await self._event(req, "error", {"stage": "email", "error": str(e)})
+            return
+        now = self.now()
+        req.method_type, req.law, req.to_address = method.type.value, letter.law.value, method.email
+        req.subject, req.body = letter.subject, letter.body
+        req.message_ids = [*req.message_ids, sent.message_id]
+        await self._event(
+            req,
+            "email_sent",
+            {"to": method.email, "law": letter.law, "dry_run": sent.dry_run},
+            message_id=sent.message_id,
+        )
+        await audit.record(
+            self.s,
+            "removal.email_dry_run" if sent.dry_run else "removal.email_sent",
+            commit=False,
+            user_id=camp.owner_id,
+            target=f"removal_request:{req.id}",
+            detail={"broker": broker.id, "to": method.email, "law": letter.law.value},
+        )
+        if sent.dry_run:
+            await self._set(req, RequestStatus.dry_run, "dry run: email rendered, not sent")
+            return
+        self._start_clock(req, letter.law, now)
+        await self._set(req, RequestStatus.sent, None)
+
+    async def _submit_form(self, req, camp, broker, method, profile, reasons: list[str]) -> bool:
+        res = await self.forms.submit(broker, method, profile, evidence_prefix=f"{req.ref}-")
+        await self._event(
+            req,
+            "form_" + res.outcome.value,
+            {
+                "url": str(method.url),
+                "reason": res.reason,
+                "fields": sorted(res.filled),
+                "confirmed": res.confirmed,
+                "evidence": res.evidence,
+                "final_url": res.final_url,
+            },
+        )
+        if res.outcome in (FormOutcome.manual, FormOutcome.failed):
+            reasons.append(f"web form: {res.reason}")
+            return False
+        req.method_type, req.to_address = method.type.value, str(method.url)
+        req.law = Law.generic.value
+        await audit.record(
+            self.s,
+            "removal.form_dry_run"
+            if res.outcome is FormOutcome.dry_run
+            else "removal.form_submitted",
+            commit=False,
+            user_id=camp.owner_id,
+            target=f"removal_request:{req.id}",
+            detail={"broker": broker.id, "url": str(method.url), "confirmed": res.confirmed},
+        )
+        if res.outcome is FormOutcome.dry_run:
+            await self._set(req, RequestStatus.dry_run, res.reason)
+            return True
+        self._start_clock(req, Law.generic, self.now())
+        if method.email_confirmation:
+            await self._set(
+                req,
+                RequestStatus.awaiting_confirmation,
+                "waiting for the broker's confirmation email",
+            )
+        else:
+            await self._set(req, RequestStatus.sent, res.reason or None)
+        return True
+
+    async def _manual_fallback(self, req, camp, broker: Broker, profile, reasons, missing) -> None:
+        manual = [m for m in broker.methods if not m.automatable]
+        automatable_blocked_only_by_missing = (
+            missing and not manual and all("missing" in r for r in reasons)
+        )
+        if automatable_blocked_only_by_missing:
+            fields = sorted(f.value for f in missing)
+            await self._task(
+                req,
+                camp,
+                TaskKind.missing_info,
+                f"{broker.name}: add {', '.join(fields)} to the profile",
+                "This broker needs more details to find your record. "
+                "Add them to the campaign profile "
+                "and the request is retried automatically."
+                + (
+                    " Find your listing URL by searching your name on the broker's site."
+                    if "profile_url" in fields
+                    else ""
+                ),
+                str(broker.search_url or broker.url),
+                {"fields": fields},
+            )
+            await self._set(req, RequestStatus.needs_info, "; ".join(reasons))
+            return
+        method = manual[0] if manual else next(m for m in broker.methods)
+        kind = (
+            TaskKind.platform
+            if method.type is MethodType.platform
+            else TaskKind.id_verification
+            if method.id_verification
+            else TaskKind.phone_verification
+            if method.phone_verification
+            else TaskKind.captcha
+            if method.captcha or any("captcha" in r for r in reasons)
+            else TaskKind.other
+        )
+        url = (
+            str(method.url)
+            if method.url
+            else (f"mailto:{method.email}" if method.email else str(broker.url))
+        )
+        steps = (
+            method.instructions
+            or "Open the link, fill in the form with the values below and submit it."
+        )
+        if reasons:
+            steps += "\n\nAutomation stopped because: " + "; ".join(reasons)
+        fields = [f.value for f in method.required_fields] or ["full_name", "email"]
+        await self._task(
+            req,
+            camp,
+            kind,
+            f"Finish the opt-out on {broker.name}",
+            steps,
+            url,
+            {"fields": fields, "search_url": str(broker.search_url) if broker.search_url else None},
+        )
+        req.method_type = method.type.value
+        await self._set(
+            req, RequestStatus.manual, "; ".join(reasons) or f"{method.type} needs a person"
+        )
+
+    def _start_clock(self, req: RemovalRequest, law: Law, now: dt.datetime) -> None:
+        req.sent_at = now
+        req.deadline_at = now + dt.timedelta(days=DEADLINE_DAYS[law])
+        req.next_followup_at = req.deadline_at + dt.timedelta(
+            days=self.settings.followup_grace_days
+        )
+
+    # -------------------------------------------------------------- replies
+    async def ingest(self, mails: Sequence[IncomingEmail]) -> int:
+        """Match incoming emails to requests and act on them. Returns how many matched."""
+        matched = 0
+        for mail in mails:
+            if mail.message_id and await self._seen(mail.message_id):
+                continue
+            req = await self._match(mail)
+            if req is None:
+                continue
+            matched += 1
+            await self._handle_reply(req, mail)
+            await self.s.commit()
+        return matched
+
+    async def _seen(self, message_id: str) -> bool:
+        q = select(RemovalEvent.id).where(RemovalEvent.message_id == message_id).limit(1)
+        return (await self.s.execute(q)).first() is not None
+
+    async def _match(self, mail: IncomingEmail) -> RemovalRequest | None:
+        opts = [selectinload(RemovalRequest.campaign), selectinload(RemovalRequest.tasks)]
+        if mail.refs:
+            q = select(RemovalRequest).where(RemovalRequest.ref.in_(mail.refs)).options(*opts)
+            if r := (await self.s.execute(q)).scalars().first():
+                return r
+        # Fallback: the sender's domain belongs to a broker we have an open request with
+        # (form confirmations don't quote our reference).
+        brokers = [b.id for b in self.catalog.brokers if b.owns_url(f"https://{mail.from_domain}/")]
+        if not brokers:
+            return None
+        q = (
+            select(RemovalRequest)
+            .where(
+                RemovalRequest.broker_id.in_(brokers),
+                RemovalRequest.status.in_([*OPEN_STATUSES, RequestStatus.manual]),
+            )
+            .order_by(RemovalRequest.sent_at.desc().nullslast(), RemovalRequest.updated_at.desc())
+            .options(*opts)
+        )
+        candidates = (await self.s.execute(q)).scalars().all()
+        if mail.in_reply_to:
+            for r in candidates:
+                if set(r.message_ids) & set(mail.in_reply_to):
+                    return r
+        return candidates[0] if candidates else None
+
+    async def _handle_reply(self, req: RemovalRequest, mail: IncomingEmail) -> None:
+        broker = self.catalog.get(req.broker_id)
+        kind = classify(mail)
+        req.last_reply_at = mail.date or self.now()
+        await self._event(
+            req,
+            "reply",
+            {
+                "from": mail.from_addr,
+                "subject": mail.subject,
+                "kind": kind,
+                "excerpt": mail.text[:2000],
+            },
+            message_id=mail.message_id or None,
+        )
+        camp = req.campaign
+        if kind is ReplyKind.confirm_link:
+            links = extract_links(mail, broker.owns_url)
+            if links and self.settings.auto_confirm_links and not self.settings.dry_run:
+                if await self._open_link(req, links[0]):
+                    await self._set(req, RequestStatus.sent, "confirmation link opened")
+                    return
+            await self._task(
+                req,
+                camp,
+                TaskKind.confirm_link,
+                f"Confirm your opt-out with {broker.name}",
+                "Open the confirmation link the broker emailed you.",
+                links[0] if links else None,
+                {"email_subject": mail.subject},
+            )
+            await self._set(
+                req, RequestStatus.awaiting_confirmation, "broker sent a confirmation link"
+            )
+        elif kind is ReplyKind.completed:
+            req.next_followup_at = None
+            req.recheck_at = self.now() + dt.timedelta(days=broker.recheck_days)
+            self._close_tasks(req, TaskKind.confirm_link, TaskKind.review_reply)
+            await self._set(req, RequestStatus.completed, "broker confirmed removal")
+        elif kind is ReplyKind.rejected:
+            req.next_followup_at = None
+            await self._task(
+                req,
+                camp,
+                TaskKind.review_reply,
+                f"{broker.name} declined or found no record",
+                "Check the reply. If you believe they hold your data, reply with your listing URL.",
+                None,
+                {"email_subject": mail.subject},
+            )
+            await self._set(req, RequestStatus.rejected, "broker declined or found no record")
+        elif kind is ReplyKind.needs_info:
+            await self._task(
+                req,
+                camp,
+                TaskKind.review_reply,
+                f"{broker.name} is asking for more information",
+                "Read the reply and answer it. Only send what they need to find your record; "
+                "black out ID numbers on any document.",
+                None,
+                {"email_subject": mail.subject},
+            )
+            await self._set(req, RequestStatus.manual, "broker asked for more information")
+        elif kind is ReplyKind.acknowledged:
+            if req.status is RequestStatus.awaiting_confirmation:
+                return
+            await self._set(req, RequestStatus.sent, "broker acknowledged the request")
+        else:
+            await self._task(
+                req,
+                camp,
+                TaskKind.review_reply,
+                f"Read the reply from {broker.name}",
+                "The reply couldn't be classified automatically.",
+                None,
+                {"email_subject": mail.subject},
+            )
+
+    async def _open_link(self, req: RemovalRequest, url: str) -> bool:
+        try:
+            async with self.http() as client:
+                resp = await client.get(url)
+        except httpx.HTTPError as e:
+            await self._event(req, "error", {"stage": "confirm_link", "url": url, "error": str(e)})
+            return False
+        broker = self.catalog.get(req.broker_id)
+        ok = (
+            resp.status_code < 400
+            and broker.owns_url(str(resp.url))
+            and bool(SUCCESS_TEXT.search(resp.text))
+        )
+        await self._event(
+            req, "confirm_link_opened", {"url": url, "status": resp.status_code, "confirmed": ok}
+        )
+        await audit.record(
+            self.s,
+            "removal.confirm_link_opened",
+            commit=False,
+            user_id=req.campaign.owner_id,
+            target=f"removal_request:{req.id}",
+            detail={"broker": broker.id, "ok": ok},
+        )
+        return ok
+
+    # ------------------------------------------------------------ follow-ups
+    async def send_due_followups(self) -> int:
+        now = self.now()
+        q = (
+            select(RemovalRequest)
+            .where(
+                RemovalRequest.status.in_(list(OPEN_STATUSES)),
+                RemovalRequest.next_followup_at <= now,
+            )
+            .options(selectinload(RemovalRequest.campaign), selectinload(RemovalRequest.tasks))
+        )
+        count = 0
+        for req in (await self.s.execute(q)).scalars().all():
+            await self._followup(req, now)
+            count += 1
+            await self.s.commit()
+        return count
+
+    async def _followup(self, req: RemovalRequest, now: dt.datetime) -> None:
+        broker = self.catalog.get(req.broker_id)
+        camp = req.campaign
+        law = Law(req.law or Law.generic)
+        if req.followup_count >= self.settings.max_followups:
+            req.next_followup_at = None
+            reg = REGULATORS.get(law, "the regulator for your jurisdiction")
+            await self._task(
+                req,
+                camp,
+                TaskKind.escalate,
+                f"{broker.name} has not answered: consider a complaint",
+                f"{broker.name} ignored the request and {req.followup_count} follow-ups. "
+                f"You can file a complaint with {reg}.",
+                None,
+                {"ref": req.ref},
+            )
+            await self._event(req, "escalated", {"followups": req.followup_count})
+            return
+        email_method = next((m for m in broker.methods if m.type is MethodType.email), None)
+        to = (
+            req.to_address
+            if req.method_type == MethodType.email
+            else (email_method.email if email_method else None)
+        )
+        if not to:
+            # Form-only broker: ask the user to check the listing is gone.
+            req.next_followup_at = None
+            await self._task(
+                req,
+                camp,
+                TaskKind.other,
+                f"Check that your listing on {broker.name} is gone",
+                "The opt-out form was submitted a while ago. Search for yourself again; if the "
+                "listing is still there, submit the form again.",
+                str(broker.search_url or broker.url),
+                {},
+            )
+            await self._set(req, RequestStatus.manual, "form-only broker: needs a manual check")
+            return
+        profile = self.profile_of(camp)
+        original = (
+            req.body
+            or f"Opt-out form submitted at {req.to_address} on {_aware(req.sent_at).date()}."
+        )
+        letter = render_followup(
+            broker, profile, law, req.ref, _aware(req.sent_at).date(), original
+        )
+        try:
+            sent = await self.mailer.send(
+                OutgoingEmail(
+                    to=to,
+                    subject=letter.subject,
+                    body=letter.body,
+                    in_reply_to=req.message_ids[-1] if req.message_ids else None,
+                    references=req.message_ids,
+                )
+            )
+        except MailerError as e:
+            await self._event(req, "error", {"stage": "followup", "error": str(e)})
+            req.next_followup_at = now + dt.timedelta(days=1)
+            return
+        req.followup_count += 1
+        req.message_ids = [*req.message_ids, sent.message_id]
+        req.next_followup_at = now + dt.timedelta(days=14)
+        await self._event(
+            req,
+            "followup_sent",
+            {"to": to, "n": req.followup_count, "dry_run": sent.dry_run},
+            message_id=sent.message_id,
+        )
+        await audit.record(
+            self.s,
+            "removal.followup_sent",
+            commit=False,
+            user_id=camp.owner_id,
+            target=f"removal_request:{req.id}",
+            detail={
+                "broker": broker.id,
+                "to": to,
+                "n": req.followup_count,
+                "dry_run": sent.dry_run,
+            },
+        )
+
+    async def requeue_rechecks(self) -> int:
+        """Completed removals are re-sent after ``recheck_days``: listings come back."""
+        q = select(RemovalRequest).where(
+            RemovalRequest.status == RequestStatus.completed,
+            RemovalRequest.recheck_at <= self.now(),
+        )
+        n = 0
+        for req in (await self.s.execute(q)).scalars().all():
+            req.ref, req.status, req.followup_count = new_ref(), RequestStatus.pending, 0
+            req.recheck_at = req.next_followup_at = req.deadline_at = None
+            await self._event(req, "recheck_queued", {})
+            n += 1
+        await self.s.commit()
+        return n
+
+    # ------------------------------------------------------------- tasks
+    async def complete_task(self, task: ManualTask, outcome: str) -> None:
+        """outcome: 'submitted' (user did the step, keep tracking), 'completed', or 'dismissed'."""
+        req = task.request
+        now = self.now()
+        task.status = TaskStatus.dismissed if outcome == "dismissed" else TaskStatus.done
+        task.completed_at = now
+        await self._event(
+            req,
+            "task_" + task.status.value,
+            {"task": str(task.id), "kind": task.kind, "outcome": outcome},
+        )
+        if outcome == "completed":
+            broker = self.catalog.get(req.broker_id)
+            req.next_followup_at = None
+            req.recheck_at = now + dt.timedelta(days=broker.recheck_days)
+            await self._set(req, RequestStatus.completed, "marked done by user")
+        elif outcome == "submitted":
+            if req.sent_at is None:
+                self._start_clock(req, Law(req.law or Law.generic), now)
+            await self._set(req, RequestStatus.sent, "submitted by user")
+
+    # ------------------------------------------------------------- helpers
+    async def _set(self, req: RemovalRequest, status: RequestStatus, reason: str | None) -> None:
+        if req.status != status:
+            await self._event(req, "status", {"from": req.status, "to": status, "reason": reason})
+        req.status, req.status_reason = status, reason
+
+    async def _event(
+        self, req: RemovalRequest, kind: str, detail: dict, message_id: str | None = None
+    ) -> None:
+        self.s.add(
+            RemovalEvent(
+                request_id=req.id,
+                kind=kind,
+                detail=_jsonable(detail),
+                message_id=message_id,
+                at=self.now(),
+            )
+        )
+
+    async def _task(
+        self, req, camp, kind: TaskKind, title, instructions, url, payload
+    ) -> ManualTask:
+        for t in req.tasks:  # don't pile up duplicates
+            if t.kind is kind and t.status is TaskStatus.open:
+                return t
+        t = ManualTask(
+            request_id=req.id,
+            owner_id=camp.owner_id,
+            kind=kind,
+            title=title,
+            instructions=instructions,
+            url=url,
+            payload=_jsonable(payload),
+        )
+        req.tasks.append(t)
+        self.s.add(t)
+        return t
+
+    def _close_tasks(self, req: RemovalRequest, *kinds: TaskKind) -> None:
+        for t in req.tasks:
+            if t.kind in kinds and t.status is TaskStatus.open:
+                t.status, t.completed_at = TaskStatus.done, self.now()
+
+
+def _jsonable(d: dict) -> dict:
+    import json
+
+    return json.loads(json.dumps(d, default=str))

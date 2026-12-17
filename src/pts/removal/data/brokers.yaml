@@ -1,0 +1,366 @@
+# Built-in data broker catalog.
+#
+# Each broker lists its removal methods in order of preference. The engine uses the
+# first automatable one and falls back to a manual task for the rest.
+# Opt-out URLs and addresses change often: `last_verified` is when an entry was last
+# checked against public opt-out guides. Re-check before relying on an entry, and add
+# or override entries in a file pointed to by PTS_REMOVAL_EXTRA_CATALOG (for example
+# one produced by `python -m pts.removal.cli import-ca-registry registry.csv`).
+#
+# Fields: full_name first_name last_name email phone street city state postal_code
+#         country dob profile_url
+brokers:
+
+  # ---------------------------------------------------------------- platforms
+  - id: ca-drop
+    name: California DROP (Delete Request and Opt-out Platform)
+    url: https://privacy.ca.gov/drop/
+    category: platform
+    regions: [us]
+    recheck_days: 365
+    notes: >-
+      One request to every data broker registered in California. California
+      residents only; residency is verified on the platform, so this is always a
+      manual task. Registered brokers must process DROP requests from August 2026.
+    methods:
+      - type: platform
+        url: https://privacy.ca.gov/drop/
+        laws: [ccpa]
+        id_verification: true
+        instructions: Sign in to DROP, verify California residency, and submit one deletion request covering all registered brokers.
+    last_verified: "2026-12-17"
+
+  # ------------------------------------------------------ large data brokers
+  - id: acxiom
+    name: Acxiom
+    url: https://www.acxiom.com/
+    category: marketing
+    regions: [us, eu, global]
+    recheck_days: 365
+    methods:
+      - type: web_form
+        url: https://www.acxiom.com/optout/
+        laws: [ccpa, us_state]
+        required_fields: [first_name, last_name, email, street, city, state, postal_code]
+        email_confirmation: true
+      - type: email
+        email: Datenschutz@acxiom.com
+        laws: [gdpr]
+        required_fields: [full_name, email, street, city, postal_code, country]
+        instructions: Email route is for residents of Germany, Austria, Switzerland and India; other countries use the Acxiom international rights portal.
+      - type: manual
+        url: https://www.acxiom.com/privacy/
+        instructions: International residents use the Acxiom consumer rights portal for their country.
+    source: Acxiom privacy pages
+    last_verified: "2026-12-17"
+
+  - id: zoominfo
+    name: ZoomInfo
+    url: https://www.zoominfo.com/
+    category: b2b
+    regions: [us, eu, global]
+    methods:
+      - type: web_form
+        url: https://privacyrequest.zoominfo.com/remove/verify
+        laws: [gdpr, ccpa, us_state, generic]
+        required_fields: [email]
+        email_confirmation: true
+        instructions: ZoomInfo emails a one-time code to the address on record; enter it to finish.
+    last_verified: "2026-12-17"
+
+  # ------------------------------------------------- people search (email)
+  - id: ancestry
+    name: Ancestry
+    url: https://www.ancestry.com/
+    category: genealogy
+    regions: [us, global]
+    methods:
+      - type: email
+        email: privacy@ancestry.com
+        laws: [gdpr, ccpa, us_state, pipeda, generic]
+        required_fields: [full_name, email, profile_url]
+        instructions: Include the URLs of every record that shows your information (found with a free account search).
+      - type: manual
+        url: https://support.ancestry.com/s/reportissue?language=en_US
+        instructions: Alternatively submit each record URL through the content removal form.
+    last_verified: "2026-12-17"
+
+  - id: intelius
+    name: Intelius (PeopleConnect)
+    url: https://www.intelius.com/
+    parent: PeopleConnect
+    covers: [instantcheckmate.com, truthfinder.com, ussearch.com, zabasearch.com, anywho.com, peoplelookup.com, publicrecords.com, classmates.com]
+    methods:
+      - type: email
+        email: support@mailer.intelius.com
+        laws: [ccpa, us_state, generic]
+        required_fields: [full_name, email, city, state]
+      - type: manual
+        url: https://suppression.peopleconnect.us/login
+        email_confirmation: true
+        instructions: The PeopleConnect suppression center covers all PeopleConnect brands; it verifies your email first.
+    last_verified: "2026-12-17"
+
+  - id: mylife
+    name: MyLife
+    url: https://www.mylife.com/
+    methods:
+      - type: email
+        email: privacy@mylife.com
+        laws: [ccpa, us_state, generic]
+        required_fields: [full_name, email, profile_url]
+      - type: manual
+        url: https://www.mylife.com/privacyrequest
+        id_verification: true
+        instructions: MyLife may ask for an account and ID, or a phone call to (888) 704-1900.
+    last_verified: "2026-12-17"
+
+  - id: radaris
+    name: Radaris
+    url: https://radaris.com/
+    methods:
+      - type: web_form
+        url: https://radaris.com/control-privacy
+        laws: [ccpa, us_state, generic]
+        required_fields: [profile_url, email]
+        captcha: true
+        email_confirmation: true
+      - type: email
+        email: customer-service@radaris.com
+        laws: [ccpa, us_state, generic]
+        required_fields: [full_name, email, city, state]
+        instructions: Radaris auto-replies pointing to the form; reply that the form does not accept your record.
+    last_verified: "2026-12-17"
+
+  - id: spyfly
+    name: SpyFly
+    url: https://www.spyfly.com/
+    methods:
+      - type: email
+        email: support@spyfly.com
+        laws: [ccpa, us_state, generic]
+        required_fields: [full_name, email, street, city, state, dob]
+      - type: manual
+        url: https://www.spyfly.com/help-center/privacy-requests
+    last_verified: "2026-12-17"
+
+  # --------------------------------------------- people search (web forms)
+  - id: spokeo
+    name: Spokeo
+    url: https://www.spokeo.com/
+    search_url: https://www.spokeo.com/search
+    covers: [freepeopledirectory.com]
+    methods:
+      - type: web_form
+        url: https://www.spokeo.com/optout
+        laws: [ccpa, us_state, generic]
+        required_fields: [profile_url, email]
+        email_confirmation: true
+    last_verified: "2026-12-17"
+
+  - id: beenverified
+    name: BeenVerified
+    url: https://www.beenverified.com/
+    covers: [peoplelooker.com, peoplesmart.com]
+    methods:
+      - type: web_form
+        url: https://www.beenverified.com/app/optout/search
+        laws: [ccpa, us_state, generic]
+        required_fields: [first_name, last_name, state, email]
+        email_confirmation: true
+        one_per_email: true
+        instructions: Select your record in the search results, then confirm via the emailed link. Property records have a separate opt-out at /app/optout/address-search.
+    last_verified: "2026-12-17"
+
+  - id: whitepages
+    name: Whitepages
+    url: https://www.whitepages.com/
+    covers: [411.com]
+    methods:
+      - type: manual
+        url: https://www.whitepages.com/suppression_requests
+        required_fields: [profile_url, phone]
+        phone_verification: true
+        instructions: Paste your listing URL, then Whitepages calls your phone with a code to enter.
+    last_verified: "2026-12-17"
+
+  - id: checkpeople
+    name: CheckPeople
+    url: https://checkpeople.com/
+    methods:
+      - type: web_form
+        url: https://checkpeople.com/opt-out
+        laws: [ccpa, us_state, generic]
+        required_fields: [full_name, dob, email]
+    last_verified: "2026-12-17"
+
+  - id: clustal
+    name: Clustal
+    url: https://www.clustal.org/
+    methods:
+      - type: web_form
+        url: https://www.clustal.org/privacy-control
+        required_fields: [profile_url, email]
+        email_confirmation: true
+        one_per_email: true
+    last_verified: "2026-12-17"
+
+  - id: smartbackgroundchecks
+    name: SmartBackgroundChecks
+    url: https://www.smartbackgroundchecks.com/
+    covers: [peoplefinders.com]
+    methods:
+      - type: web_form
+        url: https://www.smartbackgroundchecks.com/optout
+        required_fields: [profile_url, email]
+    last_verified: "2026-12-17"
+
+  - id: thatsthem
+    name: That's Them
+    url: https://thatsthem.com/
+    methods:
+      - type: web_form
+        url: https://thatsthem.com/optout
+        required_fields: [full_name, street, city, state, postal_code, phone, email]
+    last_verified: "2026-12-17"
+
+  - id: cyberbackgroundchecks
+    name: Cyber Background Checks
+    url: https://www.cyberbackgroundchecks.com/
+    methods:
+      - type: web_form
+        url: https://www.cyberbackgroundchecks.com/removal
+        required_fields: [profile_url, email]
+    last_verified: "2026-12-17"
+
+  - id: infotracer
+    name: InfoTracer
+    url: https://www.infotracer.com/
+    methods:
+      - type: web_form
+        url: https://infotracer.com/optout/
+        required_fields: [full_name, dob, street, city, state, email]
+    last_verified: "2026-12-17"
+
+  - id: peoplesearchnow
+    name: PeopleSearchNow
+    url: https://www.peoplesearchnow.com/
+    methods:
+      - type: web_form
+        url: https://www.peoplesearchnow.com/opt-out
+        required_fields: [profile_url, email]
+    last_verified: "2026-12-17"
+
+  - id: searchpeoplefree
+    name: SearchPeopleFree
+    url: https://www.searchpeoplefree.com/
+    methods:
+      - type: web_form
+        url: https://www.searchpeoplefree.com/opt-out
+        required_fields: [profile_url, email]
+    last_verified: "2026-12-17"
+
+  - id: searchquarry
+    name: SearchQuarry
+    url: https://www.searchquarry.com/
+    methods:
+      - type: web_form
+        url: https://members.searchquarry.com/removeMyData/
+        required_fields: [full_name, email]
+        email_confirmation: true
+    last_verified: "2026-12-17"
+
+  - id: socialcatfish
+    name: Social Catfish
+    url: https://socialcatfish.com/
+    methods:
+      - type: web_form
+        url: https://socialcatfish.com/opt-out/
+        required_fields: [profile_url, email]
+        email_confirmation: true
+    last_verified: "2026-12-17"
+
+  - id: usa-people-search
+    name: USA People Search
+    url: https://www.usa-people-search.com/
+    methods:
+      - type: web_form
+        url: https://www.usa-people-search.com/removal
+        required_fields: [profile_url, email]
+    last_verified: "2026-12-17"
+
+  - id: privateeye
+    name: PrivateEye
+    url: https://www.privateeye.com/
+    methods:
+      - type: web_form
+        url: https://www.privateeye.com/removal
+        required_fields: [full_name, email]
+        email_confirmation: true
+    last_verified: "2026-12-17"
+
+  - id: national-public-data
+    name: National Public Data
+    url: https://nationalpublicdata.com/
+    methods:
+      - type: web_form
+        url: https://nationalpublicdata.com/optout.html
+        required_fields: [profile_url, email]
+        email_confirmation: true
+    last_verified: "2026-12-17"
+
+  - id: unmask
+    name: UnMask
+    url: https://unmask.com/
+    methods:
+      - type: web_form
+        url: https://unmask.com/opt-out/
+        required_fields: [full_name, city, state, email]
+        captcha: true
+        email_confirmation: true
+    last_verified: "2026-12-17"
+
+  - id: veripages
+    name: Veripages
+    url: https://veripages.com/
+    methods:
+      - type: web_form
+        url: https://veripages.com/inner/control-privacy
+        required_fields: [profile_url, full_name, email]
+        captcha: true
+        email_confirmation: true
+    last_verified: "2026-12-17"
+
+  - id: propertyrecs
+    name: PropertyRecs
+    url: https://propertyrecs.com/
+    methods:
+      - type: web_form
+        url: https://dashboard.propertyrecs.com/opt-out
+        required_fields: [full_name, state, email]
+    last_verified: "2026-12-17"
+
+  # ------------------------------------------------------ face search / ID
+  - id: pimeyes
+    name: PimEyes
+    url: https://pimeyes.com/
+    category: face_search
+    regions: [global]
+    methods:
+      - type: manual
+        url: https://pimeyes.com/en/opt-out-request-form
+        id_verification: true
+        instructions: Upload a photo of your face and a photo ID with everything except your name and picture blurred.
+    last_verified: "2026-12-17"
+
+  - id: facecheck
+    name: FaceCheck.ID
+    url: https://facecheck.id/
+    category: face_search
+    regions: [global]
+    methods:
+      - type: manual
+        url: https://facecheck.id/Face-Search/RemoveMyPhotos
+        id_verification: true
+        instructions: Search your image, then verify with an ID (sensitive numbers hidden) or a selfie.
+    last_verified: "2026-12-17"

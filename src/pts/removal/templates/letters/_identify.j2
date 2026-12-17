@@ -1,0 +1,17 @@
+{% if identifiers %}
+
+To help you locate my records, here is the information you may hold about me. Please use it only to find and delete my data, not for any other purpose:
+
+{% for label, value in identifiers %}
+  {{ label }}: {{ value }}
+{% endfor %}
+{% endif %}
+{% if profile_urls %}
+
+Listings on your site that show my information:
+
+{% for u in profile_urls %}
+  {{ u }}
+{% endfor %}
+{% endif %}
+

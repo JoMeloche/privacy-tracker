@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Data removal · Privacy Trace Scanner{% endblock %}
+{% block content %}
+<div class="row"><h1>Data removal</h1><a class="button primary" href="/removal/new">New removal campaign</a></div>
+{% include "removal/_banner.html" %}
+
+<h2>Your to-do list</h2>
+{% if tasks %}
+<div class="stack">
+{% for task, values in tasks %}
+  <div class="card">
+    <div class="row"><strong>{{ task.title }}</strong><span class="status">{{ task.kind.value | replace("_", " ") }}</span></div>
+    <p style="white-space:pre-line">{{ task.instructions }}</p>
+    {% if task.url %}<p><a href="{{ task.url }}" target="_blank" rel="noopener noreferrer">{{ task.url }}</a></p>{% endif %}
+    {% if values %}
+    <table><tbody>{% for k, v in values.items() %}<tr><th>{{ k | replace("_", " ") }}</th><td><code>{{ v }}</code></td></tr>{% endfor %}</tbody></table>
+    {% endif %}
+    <form class="inline" method="post" action="/removal/tasks/{{ task.id }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="button small primary" name="outcome" value="submitted">I did it, keep tracking</button>
+      <button class="button small" name="outcome" value="completed">It's removed</button>
+      <button class="button small" name="outcome" value="dismissed">Dismiss</button>
+    </form>
+  </div>
+{% endfor %}
+</div>
+{% else %}
+<p class="muted">Nothing to do by hand right now.</p>
+{% endif %}
+
+<h2>Campaigns</h2>
+{% if campaigns %}
+<table>
+  <thead><tr><th>Name</th><th>Created</th><th>Brokers</th><th>Progress</th></tr></thead>
+  <tbody>
+  {% for c, counts in campaigns %}
+    <tr>
+      <td><a href="/removal/campaigns/{{ c.id }}">{{ c.name }}</a></td>
+      <td>{{ c.created_at.strftime("%Y-%m-%d") }}</td>
+      <td>{{ c.requests | length }}</td>
+      <td>{% for s, n in counts.items() %}<span class="status {{ s }}">{{ s | replace("_", " ") }}: {{ n }}</span> {% endfor %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No campaigns yet.</p>
+{% endif %}
+{% endblock %}
