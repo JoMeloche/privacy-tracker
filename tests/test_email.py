@@ -117,10 +117,10 @@ async def test_email_scan_without_key_and_rate_limits(make_http):
 
     client = make_http(handler)
     result = await SCANNERS["email"].run(
-        "info@example.com", {"http_client": client, "hibp_api_key": ""}
+        "info@example.com", {"http_client": client, "hibp_api_key": "", "xon_spacing": 0}
     )
     await client.aclose()
-    assert any("XposedOrNot: rate limited" in e for e in result.errors)
+    assert any("XposedOrNot: hourly or daily limit reached" in e for e in result.errors)
     assert any("PTS_HIBP_API_KEY" in e for e in result.errors)
     # role address: no username discovery on "info"
     assert not any(f.category == "account" for f in result.findings)
@@ -130,3 +130,26 @@ async def test_email_scan_without_key_and_rate_limits(make_http):
 async def test_bad_email():
     result = await SCANNERS["email"].run("not-an-email", {})
     assert result.errors and not result.findings
+
+
+async def test_xposedornot_waits_and_retries(make_http, monkeypatch):
+    import pts.scanners.email as em
+
+    slept = []
+
+    async def fake_sleep(sec):
+        slept.append(sec)
+
+    monkeypatch.setattr(em.asyncio, "sleep", fake_sleep)
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.host)
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"retry-after": "3"})
+        return httpx.Response(404)
+
+    client = make_http(handler)
+    assert await em.xposedornot(client, "a@b.co", spacing=0) == []
+    await client.aclose()
+    assert calls == ["api.xposedornot.com", "api.xposedornot.com"] and 3.0 in slept

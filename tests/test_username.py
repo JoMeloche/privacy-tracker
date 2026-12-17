@@ -67,9 +67,9 @@ async def test_scanner_end_to_end(make_http):
             return httpx.Response(200, json={"login": "alice"})
         if request.url.host == "gitlab.com":
             return httpx.Response(200, json=[{"id": 1}])
-        if request.url.host == "www.reddit.com":
+        if request.url.host == "codeberg.org":
             return httpx.Response(429)
-        if request.url.host == "pypi.org":
+        if request.url.host == "lichess.org":
             raise httpx.ConnectError("boom")
         return httpx.Response(404)
 
@@ -78,7 +78,10 @@ async def test_scanner_end_to_end(make_http):
     await client.aclose()
     accounts = {f.raw["site"] for f in result.findings if f.category == "account"}
     assert accounts == {"GitHub", "GitLab"}
-    assert any("Reddit" in e for e in result.errors) and any("PyPI" in e for e in result.errors)
+    grouped = [e for e in result.errors if e.startswith("couldn't check")]
+    assert len(grouped) == 1 and "Codeberg (rate limited)" in grouped[0]
+    assert "Lichess (ConnectError)" in grouped[0]
+    assert any(e.startswith("Reddit not checked") for e in result.errors)
     assert result.findings[-1].category == "summary"
     assert result.finished_at is not None
     # serialisable the way the worker stores it
@@ -120,3 +123,39 @@ async def test_token_sent_when_configured(make_http):
     )
     await client.aclose()
     assert seen == {"api.github.com": "Bearer t0k", "gitlab.com": None}
+
+
+async def test_bluesky_400_means_missing(make_http):
+    client = make_http(lambda r: httpx.Response(400, json={"error": "InvalidRequest"}))
+    result = await SCANNERS["username"].run(
+        "nobody-x", {"http_client": client, "sites": ["Bluesky"]}
+    )
+    await client.aclose()
+    assert not result.errors and result.findings[-1].raw["found"] == []
+
+
+async def test_reddit_uses_oauth_when_keys_set(make_http):
+    import pts.scanners.username as un
+
+    un._reddit_tokens.clear()
+    seen = []
+
+    def handler(request: httpx.Request):
+        seen.append((request.method, request.url.host, request.headers.get("authorization", "")))
+        if request.url.host == "www.reddit.com":
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
+        if request.url.path == "/user/jodoe/about":
+            return httpx.Response(200, json={"data": {"name": "jodoe"}})
+        return httpx.Response(404)
+
+    client = make_http(handler)
+    opts = {"http_client": client, "sites": ["Reddit"],
+            "reddit_client_id": "id", "reddit_client_secret": "sec"}  # fmt: skip
+    found = await SCANNERS["username"].run("jodoe", opts)
+    missing = await SCANNERS["username"].run("nobody", opts)
+    await client.aclose()
+    assert [f.raw["site"] for f in found.findings if f.category == "account"] == ["Reddit"]
+    assert not any(f.category == "account" for f in missing.findings)
+    assert seen[0][:2] == ("POST", "www.reddit.com") and seen[0][2].startswith("Basic ")
+    assert seen[1] == ("GET", "oauth.reddit.com", "Bearer tok")
+    assert sum(1 for m, h, _ in seen if h == "www.reddit.com") == 1  # token reused

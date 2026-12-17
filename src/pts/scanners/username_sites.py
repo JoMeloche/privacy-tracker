@@ -29,6 +29,8 @@ class Site:
     markers: tuple[str, ...] = ()
     valid: str = r"^[A-Za-z0-9_.-]{1,39}$"  # usernames not matching are skipped
     headers: dict[str, str] = field(default_factory=dict)
+    missing_codes: tuple[int, ...] = (404, 410)  # status codes that mean "no such account"
+    auth: str | None = None  # "reddit": app-only OAuth (needs PTS_REDDIT_CLIENT_ID/SECRET)
     token_env: str | None = None  # optional env var / option holding an API token (sent as Bearer)
 
     def url(self, username: str) -> str:
@@ -82,7 +84,7 @@ SITES: tuple[Site, ...] = (
         probe_url="https://registry.npmjs.org/-/v1/search?text=maintainer:{u}&size=1",
         valid=r"^[a-z0-9][a-z0-9._-]{0,213}$",
     ),
-    Site("PyPI", "https://pypi.org/user/{u}/", "developer"),
+    # PyPI is left out: profile pages sit behind a bot challenge and there is no user API.
     Site(
         "RubyGems",
         "https://rubygems.org/profiles/{u}",
@@ -138,7 +140,10 @@ SITES: tuple[Site, ...] = (
         "Reddit",
         "https://www.reddit.com/user/{u}",
         "social",
-        probe_url="https://www.reddit.com/user/{u}/about.json",
+        # reddit.com answers 403 to unauthenticated scripts; the OAuth API works with a
+        # free "script" app (client id + secret). Without them Reddit is skipped.
+        probe_url="https://oauth.reddit.com/user/{u}/about",
+        auth="reddit",
         valid=r"^[A-Za-z0-9_-]{3,20}$",
     ),
     Site(
@@ -153,6 +158,7 @@ SITES: tuple[Site, ...] = (
         "https://bsky.app/profile/{u}.bsky.social",
         "social",
         probe_url="https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor={u}.bsky.social",
+        missing_codes=(400, 404),  # XRPC answers 400 "Profile not found"
         valid=r"^[A-Za-z0-9-]{3,18}$",
     ),
     Site(
@@ -163,8 +169,27 @@ SITES: tuple[Site, ...] = (
         markers=("tgme_page_title",),
         valid=r"^[A-Za-z][A-Za-z0-9_]{4,31}$",
     ),
-    Site("Tumblr", "https://{u}.tumblr.com/", "social", valid=r"^[A-Za-z0-9-]{1,32}$"),
-    Site("Medium", "https://medium.com/@{u}", "creative"),
+    # Tumblr and Medium RSS feeds: 404 for unknown names, and served to feed readers
+    # without the bot protection on their profile pages
+    Site(
+        "Tumblr",
+        "https://{u}.tumblr.com/",
+        "social",
+        check="text_present",
+        markers=("<rss",),
+        probe_url="https://{u}.tumblr.com/rss",
+        valid=r"^[A-Za-z0-9-]{1,32}$",
+        headers={"Accept": "application/rss+xml, application/xml;q=0.9, */*;q=0.1"},
+    ),
+    Site(
+        "Medium",
+        "https://medium.com/@{u}",
+        "creative",
+        check="text_present",
+        markers=("<rss",),
+        probe_url="https://medium.com/feed/@{u}",
+        headers={"Accept": "application/rss+xml, application/xml;q=0.9, */*;q=0.1"},
+    ),
     Site(
         "Gravatar",
         "https://gravatar.com/{u}",
@@ -186,7 +211,7 @@ SITES: tuple[Site, ...] = (
     Site("SoundCloud", "https://soundcloud.com/{u}", "creative"),
     Site("Vimeo", "https://vimeo.com/{u}", "creative"),
     Site("Flickr", "https://www.flickr.com/people/{u}", "creative"),
-    Site("Patreon", "https://www.patreon.com/{u}", "creative"),
+    # Patreon is left out: every request from a script gets a Cloudflare 403.
     Site("itch.io", "https://{u}.itch.io/", "creative", valid=r"^[A-Za-z0-9_-]{1,40}$"),
     # --- gaming ---
     Site(

@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     # Optional API keys for scanners. Scans work without them, with fewer sources.
     hibp_api_key: str = ""  # Have I Been Pwned (paid): breaches and pastes for an email
     github_token: str = ""  # raises GitHub's rate limits for username and email checks
+    reddit_client_id: str = ""  # Reddit "script" app; Reddit blocks unauthenticated checks
+    reddit_client_secret: str = ""
     brave_api_key: str = ""  # optional Brave Search API key, used when SearXNG can't answer
 
     # Web search for the name/address/phone check. SearXNG is bundled and runs inside
@@ -44,7 +46,7 @@ class Settings(BaseSettings):
     searxng_url: str = ""  # use an existing SearXNG instance instead of the bundled one
     searxng_python: str = ""  # python of the SearXNG virtualenv; found automatically
     searxng_port: int = 0  # 0 = pick a free port on 127.0.0.1
-    searxng_start_timeout: float = 30.0
+    searxng_start_timeout: float = 90.0  # first start can be slow on small machines
 
     @property
     def oidc_enabled(self) -> bool:

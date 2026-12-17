@@ -45,6 +45,12 @@ async def bootstrap_admin() -> None:
 async def lifespan(app: FastAPI):
     await create_all()
     await bootstrap_admin()
+    settings = get_settings()
+    if settings.mode == "local" and settings.searxng_embedded and not settings.searxng_url:
+        from pts.search.embedded import embedded_searxng, searxng_python
+
+        if searxng_python():  # local mode runs scans in this process
+            embedded_searxng().warm_up()
     yield
     await queue.close()
 
