@@ -11,6 +11,7 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pts.auth.tokens import user_from_token
 from pts.config import get_settings
 from pts.db import get_session
 from pts.models import Role, User
@@ -20,6 +21,13 @@ LOCAL_USER_EMAIL = "local@localhost"
 
 class LoginRequired(Exception):
     """Raised when no user is signed in; turned into a redirect or a 401 by the app."""
+
+
+def bearer_token(request: Request) -> str | None:
+    scheme, _, value = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not value.strip():
+        return None
+    return value.strip()
 
 
 async def _local_user(session: AsyncSession) -> User:
@@ -36,6 +44,10 @@ async def optional_user(
 ) -> User | None:
     if get_settings().mode == "local":
         return await _local_user(session)
+    bearer = bearer_token(request)
+    if bearer is not None:
+        # API clients (the mobile app) send a token instead of the session cookie.
+        return await user_from_token(session, bearer)
     raw = request.session.get("uid")
     if not raw:
         return None

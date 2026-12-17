@@ -32,6 +32,15 @@ class Settings(BaseSettings):
     bootstrap_admin_email: str = ""  # created on first start if no users exist
     bootstrap_admin_password: str = ""
 
+    # Mobile app and other API clients
+    api_token_days: int = 30  # bearer tokens expire after this many days
+    # Where the browser sign-in may hand a code back to. Comma-separated list.
+    mobile_redirect_uris: str = "ptscanner://auth"
+
+    @property
+    def mobile_redirect_uri_list(self) -> list[str]:
+        return [u.strip() for u in self.mobile_redirect_uris.split(",") if u.strip()]
+
     @property
     def oidc_enabled(self) -> bool:
         return bool(self.oidc_issuer and self.oidc_client_id)

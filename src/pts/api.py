@@ -3,7 +3,7 @@
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,7 +11,7 @@ from pts.auth.deps import current_user
 from pts.db import get_session
 from pts.models import ScanJob, User
 from pts.scanners import SCANNERS
-from pts.web.routes import create_scan_job, visible_jobs
+from pts.web.routes import create_scan_job, save_upload, visible_jobs
 
 router = APIRouter(prefix="/api")
 
@@ -28,6 +28,7 @@ def job_json(job: ScanJob) -> dict[str, Any]:
         "id": str(job.id),
         "scanner": job.scanner,
         "target": job.target,
+        "label": (job.options or {}).get("original_filename") or job.target,
         "purpose": job.purpose,
         "status": job.status.value,
         "error": job.error,
@@ -76,6 +77,35 @@ async def create_scan(
         body.target,
         body.purpose,
         body.options,
+        ip=request.client.host if request.client else "",
+    )
+    return job_json(job)
+
+
+@router.post("/scans/upload", status_code=201)
+async def upload_scan(
+    request: Request,
+    file: UploadFile = File(...),
+    purpose: str = Form(""),
+    scanner: str = Form("metadata"),
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """File scans (metadata) from API clients, e.g. a photo picked in the mobile app."""
+    if scanner not in SCANNERS or SCANNERS[scanner].target_kind != "file":
+        raise HTTPException(400, "This scanner does not take a file")
+    if not file.filename:
+        raise HTTPException(400, "Choose a file to scan")
+    if not purpose.strip():
+        raise HTTPException(400, "Please say why you are running this scan")
+    target = str(await save_upload(file))
+    job = await create_scan_job(
+        session,
+        user,
+        scanner,
+        target,
+        purpose,
+        {"original_filename": file.filename},
         ip=request.client.host if request.client else "",
     )
     return job_json(job)
