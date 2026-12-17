@@ -18,6 +18,19 @@
 
 Every send, form submission and confirmation link is written to the audit log.
 
+## Campaigns from scans
+
+When a scan finishes and finds something removable, its page shows a **Request removal** button. It opens a campaign form that is already filled in:
+
+* **Data brokers** the scan found you on (`people.listing` findings), with the listing URL each one's opt-out form needs.
+* **Other people-search sites** that aren't in the catalog. Each becomes a task to remove the listing, with a link to the exact page.
+* **Accounts** found under your usernames. Each becomes a "review or delete this account" task. Accounts guessed only from your name start unticked.
+* **Breached services**. Each becomes a task to delete your data there and to change reused passwords.
+* Your **name, emails, phones, address and usernames** from the scan pre-fill the profile, and the address is split into street, city, state and postal code.
+* Every other catalog broker, ticked by default, because people-search sites block most automated searches.
+
+You review the list, confirm that you are the person scanned (or authorised to act for them), and start. Nothing is sent before that. The campaign's creation is recorded in the audit log along with the scan it came from.
+
 ## Safety
 
 `PTS_REMOVAL_DRY_RUN` defaults to **true**. In dry-run mode emails are rendered into an in-memory outbox and forms are filled and screenshotted, but nothing is sent or submitted. Set it to `false` only when SMTP is configured and you're ready.

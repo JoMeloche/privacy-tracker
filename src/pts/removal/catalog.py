@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from enum import StrEnum
 from functools import lru_cache
 from importlib import resources
@@ -134,7 +135,12 @@ class Catalog(BaseModel):
         for b in self.brokers:
             if b.id == broker_id:
                 return b
+        if synthetic := site_broker(broker_id):
+            return synthetic
         raise KeyError(broker_id)
+
+    def for_url(self, url: str) -> Broker | None:
+        return next((b for b in self.brokers if b.owns_url(url)), None)
 
     def for_region(self, region: str) -> list[Broker]:
         return [b for b in self.brokers if region in b.regions or "global" in b.regions]
@@ -144,6 +150,62 @@ class Catalog(BaseModel):
         by_id = {b.id: b for b in self.brokers}
         by_id.update({b.id: b for b in other.brokers})
         return Catalog(brokers=list(by_id.values()))
+
+
+# ------------------------------------------------------------------------------
+# Sites found by a scan that aren't in the catalog: a people-search page, one of
+# your own accounts, or a service that leaked your data. They get a manual
+# request with an id that encodes the domain, so no extra storage is needed.
+
+SITE_KINDS = {
+    "site": (
+        "people_search",
+        "Look for an opt-out, privacy or 'remove my information' link on this site (often in "
+        "the footer) and ask them to remove your listing. The listing URL is below.",
+    ),
+    "account": (
+        "account",
+        "If this account is yours and you no longer use it, sign in and delete it (or make it "
+        "private). If it isn't yours, dismiss this task.",
+    ),
+    "breach": (
+        "breach",
+        "This service leaked your data in a breach. Sign in and delete your account, or find "
+        "their privacy page and ask them to erase your data. If your password was exposed, "
+        "change it everywhere you reused it.",
+    ),
+}
+_SITE_ID = re.compile(r"^(site|account|breach)-([a-z0-9_-]+)$")
+
+
+def site_broker_id(kind: str, domain: str) -> str:
+    domain = domain.lower().strip().removeprefix("www.")
+    return f"{kind}-" + re.sub(r"[^a-z0-9-]", "_", domain)
+
+
+def site_broker(broker_id: str, label: str | None = None) -> Broker | None:
+    m = _SITE_ID.match(broker_id)
+    if not m:
+        return None
+    kind, enc = m.groups()
+    domain = enc.replace("_", ".")
+    category, instructions = SITE_KINDS[kind]
+    return Broker(
+        id=broker_id,
+        name=label or domain,
+        url=f"https://{domain}/",
+        category=category,
+        regions=["global"],
+        methods=[
+            RemovalMethod(
+                type=MethodType.manual,
+                url=f"https://{domain}/",
+                required_fields=[Field_.profile_url] if kind != "breach" else [],
+                instructions=instructions,
+            )
+        ],
+        notes="Added from a scan result; not in the broker catalog.",
+    )
 
 
 def load_catalog_file(path: str | Path) -> Catalog:
