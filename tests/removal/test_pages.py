@@ -2,7 +2,18 @@
 
 import re
 
-from tests.conftest import csrf_from, login
+
+def csrf_from(html: str) -> str:
+    return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+
+
+def login(client, email="admin@example.com", password="correct horse battery"):
+    page = client.get("/login")
+    return client.post(
+        "/login",
+        data={"email": email, "password": password, "csrf": csrf_from(page.text), "next": "/"},
+        follow_redirects=False,
+    )
 
 
 def test_removal_pages_dry_run(make_client, run_jobs_inline, monkeypatch, tmp_path):
