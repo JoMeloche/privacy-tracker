@@ -60,6 +60,17 @@ All settings are environment variables prefixed `PTS_` (see `src/pts/config.py` 
 | `PTS_OIDC_*` | empty | SSO, see above |
 | `PTS_LOCAL_LOGIN_ENABLED` | `true` | Show the email and password form |
 
+## Mobile app (Android and iOS)
+
+The `mobile/` folder holds a React Native (Expo) app for Android and iOS. It signs in with Authentik through the phone's browser, or with email and password, and lets you run scans, check a photo's metadata, and manage data removal on the go. CI builds an Android APK and an iOS simulator build on every change. See [mobile/README.md](mobile/README.md).
+
+The app uses two server settings:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PTS_API_TOKEN_DAYS` | `30` | How long an app sign-in lasts |
+| `PTS_MOBILE_REDIRECT_URIS` | `ptscanner://auth` | Where browser sign-in may hand a code back to |
+
 ## Data removal
 
 The **Data removal** page sends deletion requests to data brokers for you. It emails GDPR, CCPA, US state law or PIPEDA requests from your own mailbox, fills in opt-out forms with a headless browser, reads replies over IMAP, opens confirmation links, and sends follow-ups when legal deadlines pass. Captchas, ID checks and phone checks show up as tasks on your to-do list. It starts in **dry-run mode**, so nothing is sent until you set `PTS_REMOVAL_DRY_RUN=false`. See [docs/removal.md](docs/removal.md) for setup.
