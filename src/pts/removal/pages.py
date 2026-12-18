@@ -20,7 +20,8 @@ from .api import EnqueueDep, Service, User, _campaign, _check_owner
 from .catalog import Catalog
 from .config import get_settings
 from .from_scan import build_plan
-from .models import ManualTask, RemovalCampaign, RemovalRequest, TaskStatus
+from .mailbox import MailboxError, MailboxIn, mail_status, run_mailbox_test, save_mailbox
+from .models import ManualTask, RemovalCampaign, RemovalMailbox, RemovalRequest, TaskStatus
 from .profile import Address, SubjectProfile
 
 router = APIRouter(include_in_schema=False)
@@ -43,13 +44,8 @@ def assign_urls(catalog: Catalog, urls: list[str]) -> tuple[dict[str, list[str]]
     return found, unknown
 
 
-def _status_context() -> dict:
-    s = get_settings()
-    return {
-        "dry_run": s.dry_run,
-        "smtp_ready": bool(s.from_address and s.smtp_host),
-        "imap_ready": bool(s.imap_host),
-    }
+async def _status_context(svc, user) -> dict:
+    return {"mail": await mail_status(svc.s, get_settings(), user.id)}
 
 
 @router.get("/")
@@ -90,7 +86,7 @@ async def index(request: Request, user: User, svc: Service):
         user=user,
         campaigns=summaries,
         tasks=tasks,
-        **_status_context(),
+        **(await _status_context(svc, user)),
     )
 
 
@@ -160,7 +156,7 @@ async def new_form(request: Request, user: User, svc: Service):
         brokers=svc.catalog.brokers,
         p={"country": "US"},
         action="/removal/new",
-        **_status_context(),
+        **(await _status_context(svc, user)),
     )
 
 
@@ -202,7 +198,7 @@ async def from_scan_form(job_id: uuid.UUID, request: Request, user: User, svc: S
         job=job,
         p={**plan.profile, "name": f"From scan: {plan.scan_label}"[:200]},
         action=f"/removal/from-scan/{job.id}",
-        **_status_context(),
+        **(await _status_context(svc, user)),
     )
 
 
@@ -243,7 +239,7 @@ async def campaign(campaign_id: uuid.UUID, request: Request, user: User, svc: Se
         campaign=camp,
         names=names,
         unmatched=request.query_params.get("unmatched"),
-        **_status_context(),
+        **(await _status_context(svc, user)),
     )
 
 
@@ -292,3 +288,66 @@ async def finish_task(task_id: uuid.UUID, user: User, svc: Service, outcome: str
     await svc.complete_task(t, outcome)
     await svc.s.commit()
     return RedirectResponse("/removal/", status_code=303)
+
+
+# ------------------------------------------------------------ email settings
+@router.get("/settings")
+async def mailbox_settings(request: Request, user: User, svc: Service):
+    box = await svc.s.get(RemovalMailbox, user.id)
+    flash = request.session.pop("removal_flash", None)
+    return render(
+        request,
+        "removal/settings.html",
+        user=user,
+        box=box,
+        flash=flash,
+        server_fallback=get_settings().server_mailbox_fallback,
+        **(await _status_context(svc, user)),
+    )
+
+
+def _flash(request: Request, kind: str, text: str) -> RedirectResponse:
+    request.session["removal_flash"] = {"kind": kind, "text": text}
+    return RedirectResponse("/removal/settings", status_code=303)
+
+
+@router.post("/settings", dependencies=[Depends(verify_csrf)])
+async def save_settings(request: Request, user: User, svc: Service):
+    form = await request.form()
+    action = str(form.get("action") or "save")
+    box = await svc.s.get(RemovalMailbox, user.id)
+    if action == "remove":
+        if box:
+            await svc.s.delete(box)
+            await svc.s.commit()
+            await audit.record(svc.s, "removal.mailbox_removed", user_id=user.id)
+        return _flash(request, "ok", "Your mailbox was removed.")
+    if action == "test":
+        if box is None:
+            return _flash(request, "error", "Save your mailbox first.")
+        result = await run_mailbox_test(svc.s, get_settings(), box)
+        ok = result.smtp_ok and result.imap_ok is not False
+        return _flash(request, "ok" if ok else "error", result.message)
+    data = {k: str(v).strip() for k, v in form.items() if k not in ("csrf", "action")}
+    data["bcc_self"] = "bcc_self" in form
+    for port in ("smtp_port", "imap_port"):
+        if not data.get(port):
+            data.pop(port, None)
+    try:
+        box = await save_mailbox(
+            svc.s,
+            get_settings(),
+            user.id,
+            MailboxIn.model_validate(data),
+            allow_private=bool(getattr(user, "is_admin", False)),
+        )
+    except ValidationError as e:
+        msgs = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors())
+        return _flash(request, "error", f"Not saved: {msgs}")
+    except MailboxError as e:
+        return _flash(request, "error", f"Not saved: {e}")
+    await svc.s.commit()
+    await audit.record(svc.s, "removal.mailbox_saved", user_id=user.id, target=box.from_address)
+    result = await run_mailbox_test(svc.s, get_settings(), box)
+    ok = result.smtp_ok and result.imap_ok is not False
+    return _flash(request, "ok" if ok else "error", "Saved. " + result.message)

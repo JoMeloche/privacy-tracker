@@ -25,6 +25,12 @@ class RemovalSettings(BaseSettings):
     from_name: str | None = None
     bcc_self: bool = True
 
+    # Users can set up their own mailbox under Data removal > Email settings. Those without
+    # one use the server mailbox above, unless this is false.
+    server_mailbox_fallback: bool = True
+    # Let non-admin users point their mailbox at private/loopback addresses.
+    allow_private_mail_hosts: bool = False
+
     # Incoming mail, polled to track replies. Leave imap_host empty to disable.
     imap_host: str | None = None
     imap_port: int = 993

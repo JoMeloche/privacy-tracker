@@ -35,6 +35,18 @@ You review the list, confirm that you are the person scanned (or authorised to a
 
 `PTS_REMOVAL_DRY_RUN` defaults to **true**. In dry-run mode emails are rendered into an in-memory outbox and forms are filled and screenshotted, but nothing is sent or submitted. Set it to `false` only when SMTP is configured and you're ready.
 
+## Each user's own email
+
+Every user can send requests from their own email account under **Data removal → Email settings**. Brokers then reply straight to that user, and the user's inbox (IMAP, optional) is read to track replies and open confirmation links. Saving sends a test email to the user's own address, and the IMAP login is checked too. That test is sent even in dry-run mode, because it only goes to the user.
+
+* Passwords are encrypted with `PTS_REMOVAL_PROFILE_KEY`, or with a key derived from `PTS_SECRET_KEY` when no profile key is set. The API and pages never show them again.
+* Users without their own account use the server mailbox from the `PTS_REMOVAL_SMTP_*` settings. Set `PTS_REMOVAL_SERVER_MAILBOX_FALLBACK=false` to require everyone to bring their own.
+* Replies are matched only within the inbox owner's own requests. The server inbox only handles users who have no mailbox of their own.
+* To stop users from making the server connect to its own network, mail servers on private or loopback addresses are refused, except for admins or when `PTS_REMOVAL_ALLOW_PRIVATE_MAIL_HOSTS=true` is set. Proton Mail Bridge on localhost, for example, needs one of those.
+* `PTS_REMOVAL_DRY_RUN` stays server-wide.
+
+API: `GET|PUT|DELETE /removal/api/mailbox` and `POST /removal/api/mailbox/test`.
+
 ## Configuration
 
 | Variable | Default | |
@@ -44,6 +56,8 @@ You review the list, confirm that you are the person scanned (or authorised to a
 | `PTS_REMOVAL_SMTP_SECURITY` | `starttls` | `starttls`, `tls` (port 465) or `none` |
 | `PTS_REMOVAL_FROM_ADDRESS` / `_FROM_NAME` | | Requests come from here, and replies go here |
 | `PTS_REMOVAL_BCC_SELF` | `true` | Keep a copy of each request in your mailbox |
+| `PTS_REMOVAL_SERVER_MAILBOX_FALLBACK` | `true` | Users without their own mailbox use the server one |
+| `PTS_REMOVAL_ALLOW_PRIVATE_MAIL_HOSTS` | `false` | Let non-admins use mail servers on private addresses |
 | `PTS_REMOVAL_IMAP_HOST` / `_PORT` / `_USERNAME` / `_PASSWORD` / `_FOLDER` | | Reply tracking. Leave the host empty to disable it |
 | `PTS_REMOVAL_AUTO_CONFIRM_LINKS` | `true` | Open broker confirmation links automatically |
 | `PTS_REMOVAL_MAX_FOLLOWUPS` | `2` | Follow-ups sent before escalating |
