@@ -107,3 +107,29 @@ class Clock:
 @pytest.fixture
 def clock():
     return Clock()
+
+
+class Sink:
+    def __init__(self):
+        self.messages = []
+
+    async def handle_DATA(self, server, session, envelope):
+        self.messages.append((envelope.rcpt_tos, envelope.content))
+        return "250 OK"
+
+
+@pytest.fixture
+def smtp_sink():
+    """A local SMTP server that records messages (nothing leaves the machine)."""
+    import socket
+
+    from aiosmtpd.controller import Controller
+
+    sink = Sink()
+    with socket.socket() as so:
+        so.bind(("127.0.0.1", 0))
+        port = so.getsockname()[1]
+    ctl = Controller(sink, hostname="127.0.0.1", port=port)
+    ctl.start()
+    yield sink, port
+    ctl.stop()

@@ -12,13 +12,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from pts import audit
 from pts.auth.deps import current_user
 from pts.db import get_session
 
 from .catalog import Catalog, get_catalog
-from .config import RemovalSettings, get_settings
-from .mailer import make_mailer
-from .models import ManualTask, RemovalCampaign, RemovalRequest, TaskStatus
+from .config import get_settings
+from .mailbox import MailboxError, MailboxIn, MailboxOut, run_mailbox_test, save_mailbox
+from .models import ManualTask, RemovalCampaign, RemovalMailbox, RemovalRequest, TaskStatus
 from .profile import SubjectProfile
 from .service import RemovalService
 
@@ -37,8 +38,7 @@ def get_enqueue() -> Enqueue:
 
 
 def get_service(session: Session) -> RemovalService:
-    settings = get_settings()
-    return RemovalService(session, settings, get_catalog(), make_mailer(settings))
+    return RemovalService(session, get_settings(), get_catalog())
 
 
 Service = Annotated[RemovalService, Depends(get_service)]
@@ -224,14 +224,47 @@ async def list_brokers(user: User):
 
 
 @router.get("/api/status")
-async def status(user: User):
-    s: RemovalSettings = get_settings()
-    return {
-        "dry_run": s.dry_run,
-        "smtp_configured": bool(s.from_address and s.smtp_host),
-        "imap_configured": bool(s.imap_host),
-        "profile_encryption": bool(s.profile_key),
-    }
+async def status(user: User, svc: Service):
+    from .mailbox import mail_status
+
+    return await mail_status(svc.s, get_settings(), user.id)
+
+
+@router.get("/api/mailbox", response_model=MailboxOut | None)
+async def get_mailbox(user: User, svc: Service):
+    box = await svc.s.get(RemovalMailbox, user.id)
+    return MailboxOut.of(box) if box else None
+
+
+@router.put("/api/mailbox", response_model=MailboxOut)
+async def put_mailbox(body: MailboxIn, user: User, svc: Service):
+    try:
+        box = await save_mailbox(
+            svc.s, get_settings(), user.id, body, allow_private=_is_admin(user)
+        )
+    except MailboxError as e:
+        raise HTTPException(422, str(e)) from e
+    await svc.s.commit()
+    await audit.record(svc.s, "removal.mailbox_saved", user_id=user.id, target=box.from_address)
+    return MailboxOut.of(box)
+
+
+@router.delete("/api/mailbox", status_code=204)
+async def delete_mailbox(user: User, svc: Service):
+    box = await svc.s.get(RemovalMailbox, user.id)
+    if box:
+        await svc.s.delete(box)
+        await svc.s.commit()
+        await audit.record(svc.s, "removal.mailbox_removed", user_id=user.id)
+
+
+@router.post("/api/mailbox/test")
+async def test_mailbox_route(user: User, svc: Service):
+    box = await svc.s.get(RemovalMailbox, user.id)
+    if box is None:
+        raise HTTPException(404, "No mailbox set up")
+    result = await run_mailbox_test(svc.s, get_settings(), box)
+    return {"smtp_ok": result.smtp_ok, "imap_ok": result.imap_ok, "message": result.message}
 
 
 @router.post("/api/campaigns", response_model=CampaignOut, status_code=201)

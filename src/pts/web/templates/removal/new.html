@@ -67,6 +67,6 @@
     I am this person, or I'm authorised to request removal on their behalf.
   </label>
   {% endif %}
-  <button class="button primary">{% if dry_run %}Prepare requests (dry run){% else %}Send removal requests{% endif %}</button>
+  <button class="button primary">{% if mail.dry_run %}Prepare requests (dry run){% else %}Send removal requests{% endif %}</button>
 </form>
 {% endblock %}

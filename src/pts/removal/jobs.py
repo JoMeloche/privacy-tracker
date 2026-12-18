@@ -11,8 +11,8 @@ from pts import db
 
 from .catalog import get_catalog
 from .config import get_settings
-from .mailer import make_mailer
-from .models import RemovalRequest, RequestStatus
+from .mailbox import effective_settings
+from .models import RemovalMailbox, RemovalRequest, RequestStatus
 from .replies import fetch_recent
 from .service import RemovalService
 
@@ -20,8 +20,7 @@ log = logging.getLogger(__name__)
 
 
 def _service(session) -> RemovalService:
-    settings = get_settings()
-    return RemovalService(session, settings, get_catalog(), make_mailer(settings))
+    return RemovalService(session, get_settings(), get_catalog())
 
 
 async def run_removal_campaign(ctx, campaign_id: str) -> None:
@@ -29,15 +28,34 @@ async def run_removal_campaign(ctx, campaign_id: str) -> None:
         await _service(session).run_campaign(uuid.UUID(campaign_id))
 
 
-async def poll_removal_replies(ctx) -> int:
+async def poll_removal_replies(ctx, fetch=fetch_recent) -> int:
+    """Read each user's own inbox, then the server inbox for everyone else."""
     settings = get_settings()
-    if not settings.imap_host:
-        return 0
-    mails = await fetch_recent(settings)
+    total = 0
     async with db.sessionmaker()() as session:
-        n = await _service(session).ingest(mails)
-    log.info("removal: %d of %d messages matched a request", n, len(mails))
-    return n
+        svc = _service(session)
+        boxes = (await session.execute(select(RemovalMailbox))).scalars().all()
+        own_inbox: set[uuid.UUID] = set()
+        for box in boxes:
+            if not box.imap_host:
+                continue
+            own_inbox.add(box.user_id)
+            try:
+                mails = await fetch(effective_settings(settings, box))
+            except Exception as e:  # one broken mailbox must not stop the others
+                log.warning("removal: inbox of user %s failed: %s", box.user_id, e)
+                box.last_error = f"Inbox check failed: {e}"[:500]
+                await session.commit()
+                continue
+            total += await svc.ingest(mails, owner_id=box.user_id)
+        # users with their own SMTP but no IMAP get replies at their address, which the
+        # server inbox can't see, so only users without a mailbox use the server inbox
+        with_box = {b.user_id for b in boxes}
+        if settings.imap_host and settings.server_mailbox_fallback:
+            mails = await fetch(settings)
+            total += await svc.ingest(mails, exclude_owners=with_box | own_inbox)
+    log.info("removal: %d broker replies matched", total)
+    return total
 
 
 async def send_removal_followups(ctx) -> int:

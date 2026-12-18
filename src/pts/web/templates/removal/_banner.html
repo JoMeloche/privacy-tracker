@@ -1,6 +1,11 @@
-{% if dry_run %}
-<p class="card notice">Dry-run mode: requests are prepared but <strong>nothing is sent</strong>. To send real requests, configure SMTP and set <code>PTS_REMOVAL_DRY_RUN=false</code>.</p>
-{% elif not smtp_ready %}
-<p class="card notice error">Live mode is on but SMTP isn't configured. Set <code>PTS_REMOVAL_FROM_ADDRESS</code> and the <code>PTS_REMOVAL_SMTP_*</code> settings.</p>
+{% if mail.dry_run %}
+<p class="card notice">Dry-run mode: requests are prepared but <strong>nothing is sent</strong>. An admin can turn on real sending with <code>PTS_REMOVAL_DRY_RUN=false</code>.</p>
 {% endif %}
-{% if not imap_ready %}<p class="muted">Reply tracking is off. Set <code>PTS_REMOVAL_IMAP_HOST</code> to follow broker replies automatically.</p>{% endif %}
+{% if mail.mailbox == "own" %}
+<p class="muted">Requests go out from <strong>{{ mail.from_address }}</strong>{% if not mail.imap_ready %} (reply tracking is off: add your inbox in <a href="/removal/settings">email settings</a>){% endif %}.
+{% if mail.last_error %}<span class="error">Last check failed: {{ mail.last_error }}</span>{% endif %} <a href="/removal/settings">Change</a></p>
+{% elif mail.mailbox == "server" %}
+<p class="muted">Requests go out from the server's address, {{ mail.from_address }}. <a href="/removal/settings">Use your own email instead</a>, so brokers reply to you.</p>
+{% else %}
+<p class="card notice{% if not mail.dry_run %} error{% endif %}">No sending email is set up. <a href="/removal/settings">Add your email account</a> so requests can be sent from your address.</p>
+{% endif %}

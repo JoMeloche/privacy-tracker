@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Email settings · Data removal{% endblock %}
+{% block content %}
+<div class="row"><h1>Email settings</h1><a href="/removal/">Back to data removal</a></div>
+<p class="muted">Removal requests are sent from your own email account, so brokers reply to you. Add your inbox (IMAP) too, and replies and confirmation links are tracked automatically.
+{% if server_fallback %} Without your own account, requests use the server's address.{% endif %}</p>
+{% if flash %}<p class="card notice {% if flash.kind == 'error' %}error{% endif %}">{{ flash.text }}</p>{% endif %}
+{% include "removal/_banner.html" %}
+
+<form class="card stack" method="post" action="/removal/settings">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2>Sending (SMTP)</h2>
+  <div class="row">
+    <label>Your email address <input name="from_address" type="email" required value="{{ box.from_address if box else '' }}"></label>
+    <label>Name shown on emails <input name="from_name" value="{{ box.from_name if box else '' }}"></label>
+  </div>
+  <div class="row">
+    <label>SMTP server <input name="smtp_host" required placeholder="smtp.gmail.com" value="{{ box.smtp_host if box else '' }}"></label>
+    <label>Port <input name="smtp_port" type="number" value="{{ box.smtp_port if box else 587 }}"></label>
+    <label>Security
+      <select name="smtp_security">
+        {% for v, l in [("starttls", "STARTTLS (port 587)"), ("tls", "SSL/TLS (port 465)"), ("none", "None")] %}
+        <option value="{{ v }}" {% if box and box.smtp_security == v %}selected{% endif %}>{{ l }}</option>
+        {% endfor %}
+      </select></label>
+  </div>
+  <div class="row">
+    <label>Username <input name="smtp_username" autocomplete="username" value="{{ box.smtp_username if box else '' }}"></label>
+    <label>Password {% if box and box.smtp_password_enc %}<span class="muted">(saved; leave blank to keep)</span>{% endif %}
+      <input name="smtp_password" type="password" autocomplete="new-password"></label>
+  </div>
+  <p class="muted">For Gmail, Outlook, iCloud or Yahoo, use an <strong>app password</strong>, not your normal password. Passwords are stored encrypted.</p>
+  <label style="flex-direction:row;gap:.5rem;align-items:center"><input type="checkbox" name="bcc_self" {% if not box or box.bcc_self %}checked{% endif %}> Send me a copy of every request</label>
+
+  <h2>Reply tracking (IMAP, optional)</h2>
+  <div class="row">
+    <label>IMAP server <input name="imap_host" placeholder="imap.gmail.com" value="{{ box.imap_host if box else '' }}"></label>
+    <label>Port <input name="imap_port" type="number" value="{{ box.imap_port if box else 993 }}"></label>
+    <label>Folder <input name="imap_folder" value="{{ box.imap_folder if box else 'INBOX' }}"></label>
+  </div>
+  <div class="row">
+    <label>Username <span class="muted">(blank: same as SMTP)</span> <input name="imap_username" value="{{ box.imap_username if box else '' }}"></label>
+    <label>Password {% if box and box.imap_password_enc %}<span class="muted">(saved; leave blank to keep)</span>{% endif %}
+      <input name="imap_password" type="password" autocomplete="new-password"></label>
+  </div>
+  <p class="muted">The inbox is only read, never changed.</p>
+
+  <div class="row">
+    <button class="button primary" name="action" value="save">Save and send a test email</button>
+    {% if box %}
+    <button class="button" name="action" value="test" formnovalidate>Test again</button>
+    <button class="button" name="action" value="remove" formnovalidate>Remove my email account</button>
+    {% endif %}
+  </div>
+  {% if box and box.verified_at %}<p class="muted">Last checked OK on {{ box.verified_at.strftime("%Y-%m-%d %H:%M") }} UTC.</p>{% endif %}
+</form>
+
+<details class="card" style="margin-top:1rem"><summary>Common settings</summary>
+<table><thead><tr><th>Provider</th><th>SMTP</th><th>IMAP</th></tr></thead><tbody>
+<tr><td>Gmail</td><td>smtp.gmail.com 587 STARTTLS</td><td>imap.gmail.com 993</td></tr>
+<tr><td>Outlook / Hotmail</td><td>smtp-mail.outlook.com 587 STARTTLS</td><td>outlook.office365.com 993</td></tr>
+<tr><td>iCloud</td><td>smtp.mail.me.com 587 STARTTLS</td><td>imap.mail.me.com 993</td></tr>
+<tr><td>Yahoo</td><td>smtp.mail.yahoo.com 465 SSL/TLS</td><td>imap.mail.yahoo.com 993</td></tr>
+<tr><td>Fastmail</td><td>smtp.fastmail.com 465 SSL/TLS</td><td>imap.fastmail.com 993</td></tr>
+<tr><td>Proton Mail (Bridge)</td><td>127.0.0.1 1025 STARTTLS</td><td>127.0.0.1 1143 (admins only)</td></tr>
+</tbody></table></details>
+{% endblock %}

@@ -2,33 +2,9 @@ import email
 from email.policy import default
 
 import pytest
-from aiosmtpd.controller import Controller
 
 from pts.removal.mailer import OutboxMailer, OutgoingEmail, SmtpMailer, make_mailer
 from pts.removal.replies import IncomingEmail, ReplyKind, classify, extract_links, parse_email
-
-
-class Sink:
-    def __init__(self):
-        self.messages = []
-
-    async def handle_DATA(self, server, session, envelope):
-        self.messages.append((envelope.rcpt_tos, envelope.content))
-        return "250 OK"
-
-
-@pytest.fixture
-def smtp_sink():
-    sink = Sink()
-    import socket
-
-    with socket.socket() as so:
-        so.bind(("127.0.0.1", 0))
-        port = so.getsockname()[1]
-    ctl = Controller(sink, hostname="127.0.0.1", port=port)
-    ctl.start()
-    yield sink, port
-    ctl.stop()
 
 
 async def test_smtp_mailer_sends_to_local_sink(settings, smtp_sink):

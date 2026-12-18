@@ -18,12 +18,14 @@ from .catalog import Broker, Catalog, Field_, Law, MethodType, RemovalMethod, si
 from .config import RemovalSettings
 from .forms import SUCCESS_TEXT, FormEngine, FormOutcome
 from .letters import DEADLINE_DAYS, REGULATORS, new_ref, render_followup, render_request
-from .mailer import Mailer, MailerError, OutgoingEmail
+from .mailbox import MailboxError, effective_settings
+from .mailer import Mailer, MailerError, OutgoingEmail, SentEmail, make_mailer
 from .models import (
     OPEN_STATUSES,
     ManualTask,
     RemovalCampaign,
     RemovalEvent,
+    RemovalMailbox,
     RemovalRequest,
     RequestStatus,
     TaskKind,
@@ -42,6 +44,16 @@ SITE_TASK_TITLES = {
 }
 
 
+class _FailingMailer:
+    """Stands in when a user's mailbox can't be used, so each request fails with the reason."""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+
+    async def send(self, mail: OutgoingEmail) -> SentEmail:
+        raise MailerError(self.reason)
+
+
 def utcnow() -> dt.datetime:
     return dt.datetime.now(dt.UTC)
 
@@ -57,21 +69,43 @@ class RemovalService:
         session: AsyncSession,
         settings: RemovalSettings,
         catalog: Catalog,
-        mailer: Mailer,
+        mailer: Mailer | None = None,
         forms: FormEngine | None = None,
         http: Callable[[], httpx.AsyncClient] | None = None,
         clock: Callable[[], dt.datetime] = utcnow,
+        mailer_factory: Callable[[RemovalSettings], Mailer] = make_mailer,
     ):
         self.s = session
         self.settings = settings
         self.catalog = catalog
+        # A fixed mailer (tests) is used for everyone; otherwise each campaign owner's
+        # own mailbox is used, falling back to the server settings.
         self.mailer = mailer
+        self.mailer_factory = mailer_factory
+        self._mailers: dict[uuid.UUID, Mailer] = {}
         self.forms = forms or FormEngine(settings)
         self.http = http or (lambda: httpx.AsyncClient(follow_redirects=True, timeout=30))
         self.now = clock
         self.cipher = ProfileCipher(
             settings.profile_key.get_secret_value() if settings.profile_key else None
         )
+
+    async def mailer_for(self, owner_id: uuid.UUID) -> Mailer:
+        if self.mailer is not None:
+            return self.mailer
+        if owner_id not in self._mailers:
+            box = await self.s.get(RemovalMailbox, owner_id)
+            try:
+                eff = effective_settings(self.settings, box)
+            except MailboxError as e:
+                self._mailers[owner_id] = _FailingMailer(str(e))
+            else:
+                if not eff.from_address and not eff.dry_run:
+                    msg = "no sending email set up: add one under Data removal > Email settings"
+                    self._mailers[owner_id] = _FailingMailer(msg)
+                else:
+                    self._mailers[owner_id] = self.mailer_factory(eff)
+        return self._mailers[owner_id]
 
     # ------------------------------------------------------------ campaigns
     async def create_campaign(
@@ -160,7 +194,8 @@ class RemovalService:
     async def _send_email(self, req, camp, broker: Broker, method: RemovalMethod, profile) -> None:
         letter = render_request(broker, method, profile, ref=req.ref)
         try:
-            sent = await self.mailer.send(
+            mailer = await self.mailer_for(camp.owner_id)
+            sent = await mailer.send(
                 OutgoingEmail(to=method.email, subject=letter.subject, body=letter.body)
             )
         except MailerError as e:
@@ -310,13 +345,22 @@ class RemovalService:
         )
 
     # -------------------------------------------------------------- replies
-    async def ingest(self, mails: Sequence[IncomingEmail]) -> int:
-        """Match incoming emails to requests and act on them. Returns how many matched."""
+    async def ingest(
+        self,
+        mails: Sequence[IncomingEmail],
+        owner_id: uuid.UUID | None = None,
+        exclude_owners: set[uuid.UUID] | None = None,
+    ) -> int:
+        """Match incoming emails to requests and act on them. Returns how many matched.
+
+        ``owner_id`` limits matching to that user's requests (their own inbox);
+        ``exclude_owners`` skips users who read replies in their own inbox.
+        """
         matched = 0
         for mail in mails:
             if mail.message_id and await self._seen(mail.message_id):
                 continue
-            req = await self._match(mail)
+            req = await self._match(mail, owner_id, exclude_owners or set())
             if req is None:
                 continue
             matched += 1
@@ -328,19 +372,33 @@ class RemovalService:
         q = select(RemovalEvent.id).where(RemovalEvent.message_id == message_id).limit(1)
         return (await self.s.execute(q)).first() is not None
 
-    async def _match(self, mail: IncomingEmail) -> RemovalRequest | None:
+    async def _match(
+        self, mail: IncomingEmail, owner_id: uuid.UUID | None, exclude: set[uuid.UUID]
+    ) -> RemovalRequest | None:
         opts = [selectinload(RemovalRequest.campaign), selectinload(RemovalRequest.tasks)]
+
+        def scoped(q):
+            q = q.join(RemovalCampaign, RemovalRequest.campaign_id == RemovalCampaign.id)
+            if owner_id is not None:
+                q = q.where(RemovalCampaign.owner_id == owner_id)
+            if exclude:
+                q = q.where(RemovalCampaign.owner_id.not_in(exclude))
+            return q
+
         if mail.refs:
-            q = select(RemovalRequest).where(RemovalRequest.ref.in_(mail.refs)).options(*opts)
+            q = scoped(select(RemovalRequest).where(RemovalRequest.ref.in_(mail.refs))).options(
+                *opts
+            )
             if r := (await self.s.execute(q)).scalars().first():
                 return r
+            return None  # our ref, but not a request this inbox may update
         # Fallback: the sender's domain belongs to a broker we have an open request with
         # (form confirmations don't quote our reference).
         brokers = [b.id for b in self.catalog.brokers if b.owns_url(f"https://{mail.from_domain}/")]
         if not brokers:
             return None
         q = (
-            select(RemovalRequest)
+            scoped(select(RemovalRequest))
             .where(
                 RemovalRequest.broker_id.in_(brokers),
                 RemovalRequest.status.in_([*OPEN_STATUSES, RequestStatus.manual]),
@@ -526,7 +584,8 @@ class RemovalService:
             broker, profile, law, req.ref, _aware(req.sent_at).date(), original
         )
         try:
-            sent = await self.mailer.send(
+            mailer = await self.mailer_for(camp.owner_id)
+            sent = await mailer.send(
                 OutgoingEmail(
                     to=to,
                     subject=letter.subject,

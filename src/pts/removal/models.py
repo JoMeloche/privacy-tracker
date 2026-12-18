@@ -155,3 +155,35 @@ class ManualTask(Base):
     completed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
     request: Mapped[RemovalRequest] = relationship(back_populates="tasks")
+
+
+class RemovalMailbox(Base):
+    """A user's own mailbox for sending requests and reading replies.
+
+    Users without one fall back to the server-wide PTS_REMOVAL_* settings.
+    Passwords are encrypted (see ``pts.removal.mailbox``) and never returned by the API.
+    """
+
+    __tablename__ = "removal_mailboxes"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    from_address: Mapped[str] = mapped_column(String(320))
+    from_name: Mapped[str] = mapped_column(String(200), default="")
+    smtp_host: Mapped[str] = mapped_column(String(255))
+    smtp_port: Mapped[int] = mapped_column(Integer, default=587)
+    smtp_security: Mapped[str] = mapped_column(String(16), default="starttls")
+    smtp_username: Mapped[str] = mapped_column(String(320), default="")
+    smtp_password_enc: Mapped[str] = mapped_column(Text, default="")
+    imap_host: Mapped[str] = mapped_column(String(255), default="")
+    imap_port: Mapped[int] = mapped_column(Integer, default=993)
+    imap_username: Mapped[str] = mapped_column(String(320), default="")
+    imap_password_enc: Mapped[str] = mapped_column(Text, default="")
+    imap_folder: Mapped[str] = mapped_column(String(200), default="INBOX")
+    bcc_self: Mapped[bool] = mapped_column(default=True)
+    verified_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
