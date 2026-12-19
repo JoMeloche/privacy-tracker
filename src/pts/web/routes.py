@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pts import audit, reports
+from pts import app_settings, audit, reports
 from pts.auth.csrf import verify_csrf
 from pts.auth.deps import current_user, require_admin
 from pts.config import get_settings
@@ -213,3 +213,61 @@ async def admin_audit(
         )
     ).all()
     return render(request, "admin_audit.html", user=user, rows=rows)
+
+
+@router.get("/settings", response_class=HTMLResponse)
+async def settings_page(
+    request: Request,
+    saved: str = "",
+    user: User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+):
+    return await _render_settings(request, user, session, flash=_flash_for(saved))
+
+
+def _flash_for(saved: str) -> dict | None:
+    if saved == "1":
+        return {"kind": "ok", "text": "Settings saved. New scans use them right away."}
+    if saved == "0":
+        return {"kind": "ok", "text": "Nothing changed."}
+    return None
+
+
+async def _render_settings(request, user, session, flash=None, status_code=200):
+    rows = await app_settings.describe(session)
+    return render(
+        request,
+        "settings.html",
+        status_code=status_code,
+        user=user,
+        keys=[r for r in rows if r["field"].group == "keys"],
+        scanning=[r for r in rows if r["field"].group == "scanning"],
+        flash=flash,
+    )
+
+
+@router.post("/settings", dependencies=[Depends(verify_csrf)])
+async def save_settings(
+    request: Request,
+    user: User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+):
+    form = await request.form()
+    values = {f.key: str(form[f.key]) for f in app_settings.FIELDS if f.key in form}
+    clear = {str(v) for v in form.getlist("clear")}
+    try:
+        changed = await app_settings.save(session, values, clear, user_id=user.id)
+    except app_settings.InvalidSetting as exc:  # raised before anything is written
+        return await _render_settings(
+            request, user, session, flash={"kind": "error", "text": str(exc)}, status_code=400
+        )
+    if changed:
+        # record which settings changed, never their values
+        await audit.record(
+            session,
+            "settings.update",
+            user_id=user.id,
+            ip=request.client.host if request.client else "",
+            detail={"changed": changed},
+        )
+    return RedirectResponse(f"/settings?saved={1 if changed else 0}", status_code=303)

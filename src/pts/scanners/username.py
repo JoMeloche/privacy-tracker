@@ -88,6 +88,13 @@ REDDIT_KEYS_NOTE = (
     "at https://www.reddit.com/prefs/apps and set PTS_REDDIT_CLIENT_ID and "
     "PTS_REDDIT_CLIENT_SECRET"
 )
+TRANSIENT_RETRIES = 2
+TRANSIENT_ERRORS = (
+    httpx.RemoteProtocolError,
+    httpx.ConnectError,
+    httpx.ReadError,
+    httpx.WriteError,
+)
 _reddit_tokens: dict[str, tuple[str, float]] = {}
 
 
@@ -127,10 +134,18 @@ async def check_site(
         token := (tokens or {}).get(site.token_env) or os.environ.get(site.token_env)
     ):
         headers["Authorization"] = f"Bearer {token}"
-    try:
-        resp = await client.get(site.probe(username), headers=headers or None)
-    except httpx.HTTPError as exc:
-        return Status.unknown, type(exc).__name__
+    url = site.probe(username)
+    for attempt in range(TRANSIENT_RETRIES + 1):
+        try:
+            resp = await client.get(url, headers=headers or None)
+            break
+        except TRANSIENT_ERRORS as exc:
+            # dropped connections (e.g. Tumblr's RemoteProtocolError) usually work on retry
+            if attempt == TRANSIENT_RETRIES:
+                return Status.unknown, type(exc).__name__
+            await asyncio.sleep(0.5 * (attempt + 1))
+        except httpx.HTTPError as exc:
+            return Status.unknown, type(exc).__name__
     return classify(site, resp)
 
 
