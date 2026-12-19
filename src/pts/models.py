@@ -86,6 +86,17 @@ class AuditLog(Base):
     )
 
 
+class AppSetting(Base):
+    """A setting changed from the Settings page. Overrides the PTS_* environment value."""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")  # secrets are Fernet-encrypted
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), default=None)
+
+
 # Feature packages add their model modules here, e.g. "pts.removal.models".
 _FEATURE_MODEL_MODULES: list[str] = ["pts.removal.models"]
 

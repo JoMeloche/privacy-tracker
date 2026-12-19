@@ -1,7 +1,21 @@
 {% extends "base.html" %}
+{% block title %}Scans · Privacy Trace Scanner{% endblock %}
 {% block content %}
-<div class="row"><h1>Scans</h1><a class="button primary" href="/scans/new">New scan</a></div>
+<div class="page-head">
+  <div><h1>Scans</h1><p class="muted">Your recent privacy scans and what they found.</p></div>
+  <a class="button primary" href="/scans/new">+ New scan</a>
+</div>
 {% if jobs %}
+{% set done = jobs | selectattr("result") | list %}
+{% set ns = namespace(findings=0, high=0) %}
+{% for j in done %}{% for f in j.result.findings if f.category != "summary" %}{% set ns.findings = ns.findings + 1 %}{% if f.severity == "high" %}{% set ns.high = ns.high + 1 %}{% endif %}{% endfor %}{% endfor %}
+<div class="stats">
+  <div class="stat"><div class="label">Scans</div><div class="value">{{ jobs | length }}</div></div>
+  <div class="stat"><div class="label">In progress</div><div class="value">{{ jobs | selectattr("status.value", "in", ["queued", "running"]) | list | length }}</div></div>
+  <div class="stat"><div class="label">Findings</div><div class="value">{{ ns.findings }}</div></div>
+  <div class="stat"><div class="label">High severity</div><div class="value">{{ ns.high }}</div></div>
+</div>
+<div class="table-wrap">
 <table>
   <thead><tr><th>When</th><th>Scanner</th><th>Target</th><th>Status</th><th>Findings</th></tr></thead>
   <tbody>
@@ -9,14 +23,20 @@
     <tr>
       <td><a href="/scans/{{ job.id }}">{{ job.created_at.strftime("%Y-%m-%d %H:%M") }}</a></td>
       <td>{{ job.scanner }}</td>
-      <td>{{ job.options.get("original_filename") or job.target }}</td>
+      <td>{{ (job.options.get("original_filename") or job.target) | truncate(70) }}</td>
       <td><span class="status {{ job.status.value }}">{{ job.status.value }}</span></td>
-      <td>{{ job.result.findings | length if job.result else "" }}</td>
+      <td>{{ job.result.findings | rejectattr("category", "equalto", "summary") | list | length if job.result else "" }}</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
+</div>
 {% else %}
-<p class="muted">No scans yet. Start with your own username or domain.</p>
+<div class="card empty">
+  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/></svg>
+  <h2 style="margin:.25rem 0">No scans yet</h2>
+  <p>Start with your own email, username or domain to see what's public about you.</p>
+  <a class="button primary" href="/scans/new">Run your first scan</a>
+</div>
 {% endif %}
 {% endblock %}

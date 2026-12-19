@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Settings · Privacy Trace Scanner{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Settings</h1><p class="muted">API keys and scan options for everyone on this install. Saved values override the <code>PTS_*</code> environment.</p></div>
+</div>
+{% if flash %}<p class="callout {{ 'error' if flash.kind == 'error' else 'ok' }}">{{ flash.text }}</p>{% endif %}
+
+<nav class="tabs" role="tablist">
+  <a href="#keys" data-tab="keys" class="active">API keys</a>
+  <a href="#scanning" data-tab="scanning">Scanning</a>
+  <a href="#removal" data-tab="removal">Data removal</a>
+  <a href="#system" data-tab="system">System</a>
+</nav>
+
+{% macro setting_row(r) %}
+{% set f = r.field %}
+<div class="setting">
+  <div>
+    <h3>{{ f.label }}
+      {% if r.source == "saved" %}<span class="badge ok">Saved here</span>
+      {% elif r.source == "environment" %}<span class="badge info">From {{ f.env }}</span>
+      {% elif f.kind == "secret" %}<span class="badge">Not set</span>
+      {% else %}<span class="badge">Default</span>{% endif %}
+    </h3>
+    <p>{{ f.help }}{% if f.link %} <a href="{{ f.link }}" target="_blank" rel="noopener noreferrer">Get one</a>{% endif %}</p>
+  </div>
+  <div class="control">
+    {% if f.kind == "secret" %}
+      <input type="password" name="{{ f.key }}" autocomplete="off" spellcheck="false"
+        placeholder="{{ r.value if r.set else 'Paste key' }}" aria-label="{{ f.label }}">
+      {% if r.source == "saved" %}<label><input type="checkbox" name="clear" value="{{ f.key }}"> Remove the saved key{% if r.field.env %} (falls back to {{ f.env }} if set){% endif %}</label>
+      {% else %}<span class="hint">Leave blank to keep the current value.</span>{% endif %}
+    {% else %}
+      <input type="{{ 'number' if f.kind in ('int', 'float') else 'text' }}" name="{{ f.key }}" value="{{ r.saved }}"
+        placeholder="{{ r.value }}" aria-label="{{ f.label }}"
+        {% if f.minimum is not none %}min="{{ f.minimum | int }}"{% endif %}{% if f.maximum is not none %} max="{{ f.maximum | int }}"{% endif %}{% if f.kind == 'float' %} step="0.5"{% endif %}>
+      <span class="hint">Leave blank to use {{ r.value or "the default" }}.</span>
+    {% endif %}
+  </div>
+</div>
+{% endmacro %}
+
+<form method="post" action="/settings" id="settings-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <section class="tab-panel active" id="tab-keys">
+    <div class="card">{% for r in keys %}{{ setting_row(r) }}{% endfor %}</div>
+    <div class="form-foot"><button class="button primary">Save settings</button></div>
+  </section>
+  <section class="tab-panel" id="tab-scanning">
+    <div class="card">{% for r in scanning %}{{ setting_row(r) }}{% endfor %}</div>
+    <div class="form-foot"><button class="button primary">Save settings</button></div>
+  </section>
+</form>
+
+<section class="tab-panel" id="tab-removal">
+  <div class="card stack">
+    <p style="margin:0">Removal requests are sent from each person's own email account. Each user sets up their mailbox (SMTP and IMAP) on their own page.</p>
+    <div><a class="button" href="/removal/settings">Open email settings</a></div>
+  </div>
+</section>
+
+<section class="tab-panel" id="tab-system">
+  <div class="card">
+    <dl class="kv">
+      <dt>Version</dt><dd>{{ version }}</dd>
+      <dt>Mode</dt><dd>{{ "Hosted service (multi-user)" if settings.mode == "server" else "Single-machine install" }}</dd>
+      <dt>Address</dt><dd>{{ settings.base_url }}</dd>
+      <dt>Single sign-on</dt><dd>{% if settings.oidc_enabled %}<span class="badge ok">On</span> {{ settings.oidc_display_name }}{% else %}<span class="badge">Off</span>{% endif %}</dd>
+      <dt>Password sign-in</dt><dd>{% if settings.local_login_enabled %}<span class="badge ok">On</span>{% else %}<span class="badge">Off</span>{% endif %}</dd>
+      <dt>Web search</dt><dd>{{ "Bundled SearXNG" if settings.searxng_embedded and not settings.searxng_url else (settings.searxng_url or "SearXNG off") }}</dd>
+    </dl>
+    <p class="muted small-text" style="margin:1.25rem 0 0">Sign-in, database and SSO settings come from <code>PTS_*</code> environment variables and need a restart to change.</p>
+  </div>
+</section>
+
+<script>
+  const tabs = document.querySelectorAll(".tabs a");
+  function show(name) {
+    if (!document.getElementById("tab-" + name)) name = "keys";
+    tabs.forEach(t => t.classList.toggle("active", t.dataset.tab === name));
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "tab-" + name));
+    document.getElementById("settings-form").action = "/settings#" + name;  // come back to this tab
+  }
+  tabs.forEach(t => t.addEventListener("click", e => { e.preventDefault(); history.replaceState(null, "", "#" + t.dataset.tab); show(t.dataset.tab); }));
+  show(location.hash.slice(1));
+</script>
+{% endblock %}
