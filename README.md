@@ -65,6 +65,8 @@ All settings are environment variables prefixed `PTS_` (see `src/pts/config.py` 
 
 The **Data removal** page sends deletion requests to data brokers for you. It emails GDPR, CCPA, US state law or PIPEDA requests from your own mailbox, fills in opt-out forms with a headless browser, reads replies over IMAP, opens confirmation links, and sends follow-ups when legal deadlines pass. Captchas, ID checks and phone checks show up as tasks on your to-do list. It starts in **dry-run mode**, so nothing is sent until you set `PTS_REMOVAL_DRY_RUN=false`. See [docs/removal.md](docs/removal.md) for setup.
 
+Besides 29 hand-checked brokers, it can write to about 1,000 more companies (registered data brokers from California, Oregon and Texas, international brokers, apps and phone companies) and quotes the privacy law of where you live, for 55+ places. That company list, those laws and the letter wording come from [f\*ck_data_brokers.py](https://github.com/gary23w/f-ck_data_brokers) by gary23w.
+
 ## Architecture
 
 ```
@@ -100,3 +102,7 @@ ruff check .
 ## License
 
 MIT
+
+### Credits
+
+* [f\*ck_data_brokers.py](https://github.com/gary23w/f-ck_data_brokers) by gary23w (MIT License): the company list, the privacy law texts, deadlines and complaint routes, the reply phrases, and the letter wording used by data removal. The files are vendored in `src/pts/removal/fdb/` with their license; see `UPSTREAM.md` there for the commit.

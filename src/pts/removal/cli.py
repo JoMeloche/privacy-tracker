@@ -1,4 +1,4 @@
-"""python -m pts.removal.cli {genkey|check-catalog|import-ca-registry|preview}"""
+"""python -m pts.removal.cli {genkey|check-catalog|import-ca-registry|preview|update-brokers}"""
 
 from __future__ import annotations
 
@@ -23,6 +23,12 @@ def main(argv: list[str] | None = None) -> int:
     pv = sub.add_parser("preview", help="render the request email for one broker (nothing is sent)")
     pv.add_argument("broker_id")
     pv.add_argument("profile_json", help="JSON file with a SubjectProfile")
+    up = sub.add_parser(
+        "update-brokers",
+        help="download the latest f*ck_data_brokers company list (used on the next restart)",
+    )
+    up.add_argument("-o", "--output", help="default: PTS_REMOVAL_FDB_BROKERS_FILE")
+    up.add_argument("--url", help="default: the upstream brokers.json on GitHub")
     a = p.parse_args(argv)
 
     if a.cmd == "genkey":
@@ -75,6 +81,45 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         letter = render_request(b, method, prof)
         print(f"To: {method.email}\nSubject: {letter.subject}\n\n{letter.body}")
+    elif a.cmd == "update-brokers":
+        return update_brokers(a.output, a.url)
+    return 0
+
+
+def update_brokers(output: str | None = None, url: str | None = None, http=None) -> int:
+    """Fetch upstream brokers.json, check it parses into catalog entries, then replace the
+    local copy atomically. A bad download leaves the current list in place."""
+    import httpx
+
+    from . import fdb
+    from .catalog import builtin_catalog
+    from .config import get_settings
+
+    out = Path(output or get_settings().fdb_brokers_file)
+    client = http or httpx.Client(timeout=60, follow_redirects=True)
+    try:
+        resp = client.get(url or fdb.UPSTREAM_RAW)
+        resp.raise_for_status()
+        data = resp.json()
+    except (httpx.HTTPError, ValueError) as e:
+        print(f"download failed: {e}", file=sys.stderr)
+        return 1
+    if not isinstance(data, dict) or not isinstance(data.get("brokers"), dict):
+        print("download is not an f*ck_data_brokers brokers.json", file=sys.stderr)
+        return 1
+    curated = {d for b in builtin_catalog().brokers for d in b.domains}
+    entries = fdb.upstream_brokers(data, curated)
+    if len(entries) < 100:
+        print(f"only {len(entries)} usable companies; keeping the current list", file=sys.stderr)
+        return 1
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(out.suffix + ".tmp")
+    tmp.write_text(json.dumps(data), encoding="utf-8")
+    tmp.replace(out)
+    print(
+        f"wrote {len(data['brokers'])} companies ({len(entries)} new to the catalog) to {out}; "
+        "restart the app and worker to use them"
+    )
     return 0
 
 

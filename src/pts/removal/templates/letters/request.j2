@@ -1,0 +1,22 @@
+{#- Letter shape after f*ck_data_brokers' first_letter (MIT). -#}
+Dear {{ broker.name }} privacy team,
+
+I am {{ name }}{% if place_name %} and I live in {{ place_name }}{% endif %}.
+
+{{ law_text }}
+{% if ask %}
+
+{{ ask }}
+{% endif %}
+{% if keep %}
+
+{{ keep }}
+{% endif %}
+{% include "_identify.j2" %}
+
+{{ close }}
+
+Reference: {{ ref }}
+
+{{ name }}
+{{ email }}

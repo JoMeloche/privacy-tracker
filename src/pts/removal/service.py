@@ -14,10 +14,11 @@ from sqlalchemy.orm import selectinload
 
 from pts import audit
 
-from .catalog import Broker, Catalog, Field_, Law, MethodType, RemovalMethod, site_broker
+from . import fdb
+from .catalog import BROKER_GROUPS, Broker, Catalog, Field_, MethodType, RemovalMethod, site_broker
 from .config import RemovalSettings
 from .forms import SUCCESS_TEXT, FormEngine, FormOutcome
-from .letters import DEADLINE_DAYS, REGULATORS, new_ref, render_followup, render_request
+from .letters import new_ref, regulator_name, render_followup, render_request
 from .mailbox import MailboxError, effective_settings
 from .mailer import Mailer, MailerError, OutgoingEmail, SentEmail, make_mailer
 from .models import (
@@ -35,6 +36,7 @@ from .profile import ProfileCipher, SubjectProfile
 from .replies import IncomingEmail, ReplyKind, classify, extract_links
 
 log = logging.getLogger(__name__)
+DAILY_LIMIT_REASON = "waiting: daily email limit reached, sends on the next run"
 
 # Task titles for sites that came from a scan rather than the catalog.
 SITE_TASK_TITLES = {
@@ -83,12 +85,40 @@ class RemovalService:
         self.mailer = mailer
         self.mailer_factory = mailer_factory
         self._mailers: dict[uuid.UUID, Mailer] = {}
+        self._budget: dict[uuid.UUID, int] = {}
         self.forms = forms or FormEngine(settings)
         self.http = http or (lambda: httpx.AsyncClient(follow_redirects=True, timeout=30))
         self.now = clock
         self.cipher = ProfileCipher(
             settings.profile_key.get_secret_value() if settings.profile_key else None
         )
+
+    async def email_budget(self, owner_id: uuid.UUID) -> int:
+        """Emails this owner may still send in the current 24 hours (dry runs don't count)."""
+        cap = self.settings.max_emails_per_day
+        if cap <= 0:
+            return 1 << 30
+        if owner_id not in self._budget:
+            since = self.now() - dt.timedelta(days=1)
+            q = (
+                select(RemovalEvent.detail)
+                .join(RemovalRequest, RemovalEvent.request_id == RemovalRequest.id)
+                .join(RemovalCampaign, RemovalRequest.campaign_id == RemovalCampaign.id)
+                .where(
+                    RemovalCampaign.owner_id == owner_id,
+                    RemovalEvent.kind.in_(("email_sent", "followup_sent")),
+                    RemovalEvent.at >= since,
+                )
+            )
+            used = sum(
+                1 for (d,) in (await self.s.execute(q)).all() if not (d or {}).get("dry_run")
+            )
+            self._budget[owner_id] = cap - used
+        return self._budget[owner_id]
+
+    def _spend(self, owner_id: uuid.UUID, dry_run: bool) -> None:
+        if not dry_run and owner_id in self._budget:
+            self._budget[owner_id] -= 1
 
     async def mailer_for(self, owner_id: uuid.UUID) -> Mailer:
         if self.mailer is not None:
@@ -108,6 +138,15 @@ class RemovalService:
         return self._mailers[owner_id]
 
     # ------------------------------------------------------------ campaigns
+    def default_broker_ids(self, profile: SubjectProfile) -> list[str]:
+        """Curated brokers plus the groups checked by default, for where the person lives."""
+        place = fdb.place_of(profile)
+        ids = [b.id for b in self.catalog.curated()]
+        for group, (_, _, checked) in BROKER_GROUPS.items():
+            if checked:
+                ids += [b.id for b in self.catalog.in_group(group, place)]
+        return list(dict.fromkeys(ids))
+
     async def create_campaign(
         self,
         owner_id: uuid.UUID,
@@ -115,7 +154,7 @@ class RemovalService:
         profile: SubjectProfile,
         broker_ids: Sequence[str] | None = None,
     ) -> RemovalCampaign:
-        ids = list(broker_ids) if broker_ids else [b.id for b in self.catalog.brokers]
+        ids = list(dict.fromkeys(broker_ids or [])) or self.default_broker_ids(profile)
         for bid in ids:
             self.catalog.get(bid)  # KeyError for unknown ids
         camp = RemovalCampaign(owner_id=owner_id, name=name, profile_blob=self.cipher.dump(profile))
@@ -155,6 +194,17 @@ class RemovalService:
         )
         return (await self.s.execute(q)).scalar_one()
 
+    async def continue_waiting(self) -> int:
+        """Run campaigns that have requests held back by the daily email limit."""
+        q = select(RemovalRequest.campaign_id).where(
+            RemovalRequest.status == RequestStatus.pending,
+            RemovalRequest.status_reason == DAILY_LIMIT_REASON,
+        )
+        ids = list(dict.fromkeys((await self.s.execute(q)).scalars().all()))
+        for cid in ids:
+            await self.run_campaign(cid)
+        return len(ids)
+
     async def run_campaign(self, campaign_id: uuid.UUID) -> None:
         camp = await self.load_campaign(campaign_id)
         profile = self.profile_of(camp)
@@ -183,6 +233,9 @@ class RemovalService:
                 reasons.append(f"{method.type}: missing {', '.join(gaps)}")
                 continue
             if method.type is MethodType.email:
+                if not self.settings.dry_run and await self.email_budget(camp.owner_id) <= 0:
+                    await self._set(req, RequestStatus.pending, DAILY_LIMIT_REASON)
+                    return
                 await self._send_email(req, camp, broker, method, profile)
                 return
             if method.type is MethodType.web_form:
@@ -203,7 +256,8 @@ class RemovalService:
             await self._event(req, "error", {"stage": "email", "error": str(e)})
             return
         now = self.now()
-        req.method_type, req.law, req.to_address = method.type.value, letter.law.value, method.email
+        self._spend(camp.owner_id, sent.dry_run)
+        req.method_type, req.law, req.to_address = method.type.value, letter.law, method.email
         req.subject, req.body = letter.subject, letter.body
         req.message_ids = [*req.message_ids, sent.message_id]
         await self._event(
@@ -218,7 +272,7 @@ class RemovalService:
             commit=False,
             user_id=camp.owner_id,
             target=f"removal_request:{req.id}",
-            detail={"broker": broker.id, "to": method.email, "law": letter.law.value},
+            detail={"broker": broker.id, "to": method.email, "law": letter.law},
         )
         if sent.dry_run:
             await self._set(req, RequestStatus.dry_run, "dry run: email rendered, not sent")
@@ -244,7 +298,7 @@ class RemovalService:
             reasons.append(f"web form: {res.reason}")
             return False
         req.method_type, req.to_address = method.type.value, str(method.url)
-        req.law = Law.generic.value
+        req.law = "policy"
         await audit.record(
             self.s,
             "removal.form_dry_run"
@@ -258,7 +312,7 @@ class RemovalService:
         if res.outcome is FormOutcome.dry_run:
             await self._set(req, RequestStatus.dry_run, res.reason)
             return True
-        self._start_clock(req, Law.generic, self.now())
+        self._start_clock(req, "policy", self.now())
         if method.email_confirmation:
             await self._set(
                 req,
@@ -337,9 +391,9 @@ class RemovalService:
             req, RequestStatus.manual, "; ".join(reasons) or f"{method.type} needs a person"
         )
 
-    def _start_clock(self, req: RemovalRequest, law: Law, now: dt.datetime) -> None:
+    def _start_clock(self, req: RemovalRequest, law: str | None, now: dt.datetime) -> None:
         req.sent_at = now
-        req.deadline_at = now + dt.timedelta(days=DEADLINE_DAYS[law])
+        req.deadline_at = now + dt.timedelta(days=fdb.deadline_days(law))
         req.next_followup_at = req.deadline_at + dt.timedelta(
             days=self.settings.followup_grace_days
         )
@@ -476,6 +530,29 @@ class RemovalService:
                 {"email_subject": mail.subject},
             )
             await self._set(req, RequestStatus.manual, "broker asked for more information")
+        elif kind in (ReplyKind.use_form, ReplyKind.bounced):
+            req.next_followup_at = None
+            page = next((m.url for m in broker.methods if m.url), None) or broker.url
+            why = (
+                "Your email to this company could not be delivered."
+                if kind is ReplyKind.bounced
+                else "The company answered that it only takes requests through its own form."
+            )
+            await self._task(
+                req,
+                camp,
+                TaskKind.other,
+                f"Send your request on {broker.name}'s privacy page",
+                f"{why} Open its privacy page and submit a deletion and opt-out request with "
+                "the details below. Don't upload an ID unless the law requires it.",
+                str(page),
+                {"email_subject": mail.subject},
+            )
+            await self._set(
+                req,
+                RequestStatus.manual,
+                "email bounced" if kind is ReplyKind.bounced else "broker asked for its web form",
+            )
         elif kind is ReplyKind.acknowledged:
             if req.status is RequestStatus.awaiting_confirmation:
                 return
@@ -538,17 +615,18 @@ class RemovalService:
     async def _followup(self, req: RemovalRequest, now: dt.datetime) -> None:
         broker = self.catalog.get(req.broker_id)
         camp = req.campaign
-        law = Law(req.law or Law.generic)
+        law = fdb.normalize_law(req.law)
         if req.followup_count >= self.settings.max_followups:
             req.next_followup_at = None
-            reg = REGULATORS.get(law, "the regulator for your jurisdiction")
+            reg = regulator_name(law) or "the regulator for your jurisdiction"
+            how = (fdb.regulator(law) or ("", ""))[1] if law != "policy" else ""
             await self._task(
                 req,
                 camp,
                 TaskKind.escalate,
                 f"{broker.name} has not answered: consider a complaint",
                 f"{broker.name} ignored the request and {req.followup_count} follow-ups. "
-                f"You can file a complaint with {reg}.",
+                f"You can file a complaint with {reg}. {how}".strip(),
                 None,
                 {"ref": req.ref},
             )
@@ -575,6 +653,9 @@ class RemovalService:
             )
             await self._set(req, RequestStatus.manual, "form-only broker: needs a manual check")
             return
+        if not self.settings.dry_run and await self.email_budget(camp.owner_id) <= 0:
+            req.next_followup_at = now + dt.timedelta(days=1)
+            return
         profile = self.profile_of(camp)
         original = (
             req.body
@@ -598,6 +679,7 @@ class RemovalService:
             await self._event(req, "error", {"stage": "followup", "error": str(e)})
             req.next_followup_at = now + dt.timedelta(days=1)
             return
+        self._spend(camp.owner_id, sent.dry_run)
         req.followup_count += 1
         req.message_ids = [*req.message_ids, sent.message_id]
         req.next_followup_at = now + dt.timedelta(days=14)
@@ -655,7 +737,7 @@ class RemovalService:
             await self._set(req, RequestStatus.completed, "marked done by user")
         elif outcome == "submitted":
             if req.sent_at is None:
-                self._start_clock(req, Law(req.law or Law.generic), now)
+                self._start_clock(req, req.law, now)
             await self._set(req, RequestStatus.sent, "submitted by user")
 
     # ------------------------------------------------------------- helpers

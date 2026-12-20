@@ -224,7 +224,8 @@ def test_request_removal_from_scan_page(make_client, run_jobs_inline, monkeypatc
         "emails": "jane@example.org",
         "city": "Austin",
         "state": "TX",
-        "items": ["spokeo", "site-nuwber_com", "account-github_com", "breach-canva_com"],
+        # nuwber.com is not in the curated list but is in the f*ck_data_brokers list
+        "items": ["spokeo", "fdb-ca-1042", "account-github_com", "breach-canva_com"],
         "brokers": ["whitepages"],
     }
     # must confirm authority first
@@ -234,7 +235,7 @@ def test_request_removal_from_scan_page(make_client, run_jobs_inline, monkeypatc
     )
     assert done.status_code == 303, done.text
     camp = client.get(done.headers["location"]).text
-    for name in ("Spokeo", "nuwber.com", "github.com", "canva.com", "Whitepages"):
+    for name in ("Spokeo", "Nuwber Inc", "github.com", "canva.com", "Whitepages"):
         assert name in camp
     assert "Radaris" not in camp  # unticked
 

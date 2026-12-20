@@ -16,8 +16,9 @@ from pts import audit
 from pts.auth.csrf import verify_csrf
 from pts.web.templating import render
 
+from . import fdb
 from .api import EnqueueDep, Service, User, _campaign, _check_owner
-from .catalog import Catalog
+from .catalog import BROKER_GROUPS, Catalog
 from .config import get_settings
 from .from_scan import build_plan
 from .mailbox import MailboxError, MailboxIn, mail_status, run_mailbox_test, save_mailbox
@@ -129,6 +130,30 @@ def profile_from_form(form, catalog: Catalog, extra_urls: dict[str, list[str]] |
     return profile, len(unknown)
 
 
+def _group_ids(form, catalog, profile) -> list[str]:
+    """Expand the checked company groups (f*ck_data_brokers list) for where the person lives."""
+    place = fdb.place_of(profile)
+    ids: list[str] = []
+    for group in form.getlist("groups"):
+        if str(group) in BROKER_GROUPS:
+            ids += [b.id for b in catalog.in_group(str(group), place)]
+    return ids
+
+
+def _place_of_form(p: dict) -> str | None:
+    from types import SimpleNamespace
+
+    addr = SimpleNamespace(country=p.get("country") or "US", state=p.get("state") or "")
+    return fdb.place_of(SimpleNamespace(current_address=addr))
+
+
+def _group_counts(catalog, place: str | None = None) -> list[tuple[str, str, int, bool]]:
+    return [
+        (key, label, len(catalog.in_group(key, place)), checked)
+        for key, (label, _, checked) in BROKER_GROUPS.items()
+    ]
+
+
 async def _create_and_start(svc, user, enqueue, name: str, profile, broker_ids: list[str]):
     broker_ids = list(dict.fromkeys(broker_ids))
     if not broker_ids:
@@ -153,7 +178,8 @@ async def new_form(request: Request, user: User, svc: Service):
         request,
         "removal/new.html",
         user=user,
-        brokers=svc.catalog.brokers,
+        brokers=svc.catalog.curated(),
+        groups=_group_counts(svc.catalog, "us_other"),
         p={"country": "US"},
         action="/removal/new",
         **(await _status_context(svc, user)),
@@ -165,9 +191,8 @@ async def create(request: Request, user: User, svc: Service, enqueue: EnqueueDep
     form = await request.form()
     profile, unmatched = profile_from_form(form, svc.catalog)
     name = str(form.get("name") or "").strip()
-    camp = await _create_and_start(
-        svc, user, enqueue, name, profile, [str(b) for b in form.getlist("brokers")]
-    )
+    ids = [str(b) for b in form.getlist("brokers")] + _group_ids(form, svc.catalog, profile)
+    camp = await _create_and_start(svc, user, enqueue, name, profile, ids)
     return _redirect(camp, unmatched)
 
 
@@ -187,13 +212,14 @@ async def _scan_plan(svc, user, job_id: uuid.UUID):
 async def from_scan_form(job_id: uuid.UUID, request: Request, user: User, svc: Service):
     job, plan = await _scan_plan(svc, user, job_id)
     found = {i.broker_id for i in plan.items if i.kind == "broker"}
-    others = [b for b in svc.catalog.brokers if b.id not in found]
+    others = [b for b in svc.catalog.curated() if b.id not in found]
     return render(
         request,
         "removal/new.html",
         user=user,
         brokers=others,
         brokers_checked=True,
+        groups=_group_counts(svc.catalog, _place_of_form(plan.profile)),
         plan=plan,
         job=job,
         p={**plan.profile, "name": f"From scan: {plan.scan_label}"[:200]},
@@ -215,7 +241,11 @@ async def from_scan_create(
     profile, unmatched = profile_from_form(
         form, svc.catalog, {i.broker_id: i.urls for i in chosen if i.urls}
     )
-    ids = [i.broker_id for i in chosen] + [str(b) for b in form.getlist("brokers")]
+    ids = (
+        [i.broker_id for i in chosen]
+        + [str(b) for b in form.getlist("brokers")]
+        + _group_ids(form, svc.catalog, profile)
+    )
     name = str(form.get("name") or "").strip()
     camp = await _create_and_start(svc, user, enqueue, name, profile, ids)
     await audit.record(

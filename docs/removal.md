@@ -4,16 +4,17 @@
 
 ## How a request flows
 
-1. **Campaign.** You create a campaign with your profile (names, emails, phones, addresses, date of birth, and listing URLs you found) and pick brokers (all of them by default). The profile is encrypted at rest when `PTS_REMOVAL_PROFILE_KEY` is set.
+1. **Campaign.** You create a campaign with your profile (names, emails, phones, addresses, date of birth, and listing URLs you found) and pick brokers: every curated broker plus the registered data brokers from the f\*ck_data_brokers list by default, with apps and phone companies as opt-in groups. The profile is encrypted at rest when `PTS_REMOVAL_PROFILE_KEY` is set.
 2. **Routing.** Each broker in the catalog lists its removal methods in order. The engine takes the first one it can automate:
-   * **Email**: a legal request rendered for the strongest law that applies to you (GDPR, CCPA, other US state laws, PIPEDA and Quebec Law 25, or a generic request). It only includes the fields that broker needs, and it is sent from your own mailbox over SMTP.
+   * **Email**: a legal request under the privacy law of the place you live (your first address), for 55+ places: GDPR, UK GDPR, CCPA and 18 other US state laws, PIPEDA, Quebec Law 25, LGPD, and more. Elsewhere it is a request under the company's own privacy policy. It only includes the fields that broker needs, and it is sent from your own mailbox over SMTP. Apps and phone companies get a limited request that keeps your account and service.
    * **Web form**: a headless Chromium fills the opt-out form, ticks required "I am this person" boxes, submits it, and keeps screenshots as evidence.
    * Anything with a **captcha, ID upload, phone call, bot wall, unknown required field or multi-step search** becomes a **manual task** with the link and the values to paste in.
    * If the profile lacks a required field (often the listing URL), you get a **missing-info task**. Updating the profile retries the request.
-3. **Replies.** Every 15 minutes the IMAP inbox is read (read-only). Replies are matched by the `[Ref PTS-…]` tag in the subject, by `In-Reply-To`, or by the sender's domain. Each reply is classified as confirm-link, completed, rejected, needs-info, acknowledged or unknown.
+3. **Replies.** Every 15 minutes the IMAP inbox is read (read-only). Replies are matched by the `[Ref PTS-…]` tag in the subject, by `In-Reply-To`, or by the sender's domain. Each reply is classified as confirm-link, completed, rejected, needs-info, use-form, acknowledged, bounced or unknown, using our rules plus the reply phrases collected by f\*ck_data_brokers.
+   * A bounce, or a company that only takes its own web form, becomes a task with a link to that company's privacy page.
    * Confirmation links are opened automatically, but **only on the broker's own domains** (`PTS_REMOVAL_AUTO_CONFIRM_LINKS`).
    * Requests for ID or more information become tasks. You decide what to share.
-4. **Follow-ups.** When the legal deadline passes (30 days for GDPR and PIPEDA, 45 for CCPA and US state laws) plus a grace period, a follow-up is sent in the same email thread. After `PTS_REMOVAL_MAX_FOLLOWUPS` follow-ups, you get an escalation task naming the regulator to complain to. Form-only brokers get a "check the listing is gone" task instead.
+4. **Follow-ups.** When the legal deadline of the law used passes (30 days for GDPR and PIPEDA, 45 for CCPA and most US state laws, and so on) plus a grace period, a follow-up is sent in the same email thread. After `PTS_REMOVAL_MAX_FOLLOWUPS` follow-ups, you get an escalation task naming the regulator to complain to and how to file. Form-only brokers get a "check the listing is gone" task instead.
 5. **Re-checks.** Listings come back. Completed requests are sent again after the broker's `recheck_days` (90 by default).
 
 Every send, form submission and confirmation link is written to the audit log.
@@ -65,8 +66,11 @@ API: `GET|PUT|DELETE /removal/api/mailbox` and `POST /removal/api/mailbox/test`.
 | `PTS_REMOVAL_BROWSER_EXECUTABLE` | | Path to Chrome/Chromium if Playwright's bundled browser isn't installed |
 | `PTS_REMOVAL_EVIDENCE_DIR` | `./data/removal-evidence` | Form screenshots |
 | `PTS_REMOVAL_EXTRA_CATALOG` | | Extra YAML catalog merged over the built-in one |
+| `PTS_REMOVAL_INCLUDE_FDB_BROKERS` | `true` | Add the f\*ck_data_brokers company list to the catalog |
+| `PTS_REMOVAL_FDB_BROKERS_FILE` | `./data/removal/fdb-brokers.json` | Newer copy of that list from `update-brokers`; the bundled copy is used when it's missing or broken |
+| `PTS_REMOVAL_MAX_EMAILS_PER_DAY` | `100` | Emails each user sends per 24 hours (`0` for no limit). The rest wait and go out on later runs |
 
-For Gmail or Outlook, use an app password. Provider limits are around 500 messages per day, which is plenty.
+For Gmail or Outlook, use an app password. Provider limits are around 500 messages per day, so a full campaign of about 1,000 companies is spread over several days by `PTS_REMOVAL_MAX_EMAILS_PER_DAY`.
 
 ## Broker catalog
 
@@ -80,6 +84,18 @@ export PTS_REMOVAL_EXTRA_CATALOG=data/ca-brokers.yaml
 ```
 
 Other commands: `check-catalog` validates and summarises the catalog, and `preview <broker> profile.json` prints a request email without sending it.
+
+### Companies from f\*ck_data_brokers
+
+[f\*ck_data_brokers.py](https://github.com/gary23w/f-ck_data_brokers) (MIT, by gary23w) keeps a list of 1,782 companies with their privacy email and rights page. After dropping its duplicates and the companies already curated here, about 985 are added to the catalog with ids starting `fdb-`. Each gets an email route first, then a manual route to its privacy page. Companies that upstream marks as answering only residents of some places are only included for people who live there. The data and its license are in `src/pts/removal/fdb/` (see `UPSTREAM.md`).
+
+To refresh the list from upstream without upgrading the app:
+
+```
+python -m pts.removal.cli update-brokers
+```
+
+It downloads the latest `brokers.json`, checks it, and replaces `PTS_REMOVAL_FDB_BROKERS_FILE` only if it is valid. Restart the app and worker to use it.
 
 Opt-out pages change often. Entries carry `last_verified`. When a form stops working, the request falls back to a manual task, so nothing is lost silently.
 
@@ -95,4 +111,4 @@ Users only see their own campaigns and tasks. Admins can see campaigns but not o
 
 ## Jobs (arq)
 
-`run_removal_campaign(ctx, campaign_id)` runs on demand. `poll_removal_replies` runs every 15 minutes. `send_removal_followups` runs daily at 14:00 UTC and also re-queues re-checks.
+`run_removal_campaign(ctx, campaign_id)` runs on demand. `poll_removal_replies` runs every 15 minutes. `send_removal_followups` runs daily at 14:00 UTC and also re-queues re-checks. `continue_removal_campaigns` runs hourly and sends requests held back by the daily email limit.

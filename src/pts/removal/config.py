@@ -57,6 +57,14 @@ class RemovalSettings(BaseSettings):
     # ``python -m pts.removal.cli genkey``.
     profile_key: SecretStr | None = None
 
+    # Include the ~1,000 companies from f*ck_data_brokers.py (state registries, international
+    # brokers, apps, phone companies). `python -m pts.removal.cli update-brokers` downloads a
+    # newer list to fdb_brokers_file, which is used instead of the bundled one when present.
+    include_fdb_brokers: bool = True
+    fdb_brokers_file: str = "./data/removal/fdb-brokers.json"
+    # Most emails sent per user per day; the rest wait for the next run (Gmail allows ~500).
+    max_emails_per_day: int = 100
+
     # Extra catalog file merged over the built-in one (e.g. imported CA registry).
     extra_catalog: str | None = None
 
