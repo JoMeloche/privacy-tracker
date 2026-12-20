@@ -1,31 +1,52 @@
 {% extends "base.html" %}
+{% block title %}Scan · Privacy Trace Scanner{% endblock %}
 {% block content %}
-<div class="row">
-  <h1>{{ job.scanner }}: {{ job.options.get("original_filename") or job.target }}</h1>
+<div class="page-head">
+  <div>
+    <p class="muted small-text"><a href="/">Scans</a> / {{ job.scanner }}</p>
+    <h1>{{ (job.options.get("original_filename") or job.target) | truncate(80) }}</h1>
+    <p class="muted">Purpose: {{ job.purpose }}</p>
+  </div>
   <span class="status {{ job.status.value }}">{{ job.status.value }}</span>
 </div>
-<p class="muted">Purpose: {{ job.purpose }}</p>
 {% if job.status.value in ("queued", "running") %}
-<p>This scan is still running. The page refreshes every 3 seconds.</p>
+<div class="card empty">
+  <p><span class="status running">scanning</span></p>
+  <p>This scan is still running. The page refreshes every 3 seconds.</p>
+</div>
 <script>setTimeout(() => location.reload(), 3000);</script>
 {% elif job.error %}
-<p class="error">{{ job.error }}</p>
+<p class="callout error">This scan stopped with an error: {{ job.error }}</p>
 {% elif job.result %}
-  <p class="muted">Download report:
-    <a href="/scans/{{ job.id }}/report.html">HTML</a> ·
-    <a href="/scans/{{ job.id }}/report.csv">CSV</a> ·
-    <a href="/scans/{{ job.id }}/report.json">JSON</a></p>
-  {% set removable = job.result.findings | selectattr("category", "in", ["people.listing", "account", "breach"]) | list %}
+  {# Per-site connection problems and optional-key hints stay out of this view. They are
+     still in the JSON report, and API keys are managed on the Settings page. #}
+  {% set summaries = job.result.findings | selectattr("category", "equalto", "summary") | list %}
+  {% set findings = job.result.findings | rejectattr("category", "equalto", "summary") | list %}
+  <div class="stats">
+    <div class="stat"><div class="label">Findings</div><div class="value">{{ findings | length }}</div></div>
+    {% for level in ["high", "medium", "low"] %}
+    <div class="stat"><div class="label">{{ level | capitalize }} severity</div><div class="value">{{ findings | selectattr("severity", "equalto", level) | list | length }}</div></div>
+    {% endfor %}
+  </div>
+  {% set removable = findings | selectattr("category", "in", ["people.listing", "account", "breach"]) | list %}
   {% if removable %}
-  <p class="row card notice"><span>{{ removable | length }} finding(s) can be turned into removal requests.</span>
-    <a class="button primary" href="/removal/from-scan/{{ job.id }}">Request removal</a></p>
+  <div class="callout"><span><strong>{{ removable | length }} finding(s)</strong> can be turned into removal requests.</span>
+    <a class="button primary" href="/removal/from-scan/{{ job.id }}">Request removal</a></div>
   {% endif %}
-  {% if job.result.errors %}<ul class="error">{% for e in job.result.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  <div class="row" style="margin-bottom:.75rem">
+    <span class="muted small-text">{% for s in summaries %}{{ s.title }}: {{ s.value }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
+    <span class="actions">
+      <a class="button small" href="/scans/{{ job.id }}/report.html">HTML</a>
+      <a class="button small" href="/scans/{{ job.id }}/report.csv">CSV</a>
+      <a class="button small" href="/scans/{{ job.id }}/report.json">JSON</a>
+    </span>
+  </div>
+  {% set multi = job.scanner == "everything" %}
+  <div class="table-wrap">
   <table>
-    {% set multi = job.scanner == "everything" %}
     <thead><tr><th>Severity</th>{% if multi %}<th>Input</th>{% endif %}<th>Category</th><th>Finding</th><th>Value</th></tr></thead>
     <tbody>
-    {% for f in job.result.findings %}
+    {% for f in findings %}
       <tr>
         <td><span class="sev {{ f.severity }}">{{ f.severity }}</span></td>
         {% if multi %}<td>{{ f.raw.get("input", "") }}</td>{% endif %}
@@ -34,9 +55,10 @@
         <td>{% if f.source_url and (f.source_url.startswith("https://") or f.source_url.startswith("http://")) %}<a href="{{ f.source_url }}" rel="noopener noreferrer" target="_blank">{{ f.value }}</a>{% else %}{{ f.value }}{% endif %}</td>
       </tr>
     {% else %}
-      <tr><td colspan="5" class="muted">Nothing found.</td></tr>
+      <tr><td colspan="{{ 5 if multi else 4 }}" class="muted">Nothing found.</td></tr>
     {% endfor %}
     </tbody>
   </table>
+  </div>
 {% endif %}
 {% endblock %}

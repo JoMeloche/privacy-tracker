@@ -1,21 +1,27 @@
 {% extends "base.html" %}
 {% block title %}Sign in · Privacy Trace Scanner{% endblock %}
-{% block content %}
-<section class="card narrow">
-  <h1>Sign in</h1>
-  {% if error %}<p class="error">{{ error }}</p>{% endif %}
-  {% if settings.oidc_enabled %}
-  <a class="button primary block" href="/auth/oidc/login?next={{ next | urlencode }}">Sign in with {{ settings.oidc_display_name }}</a>
-  {% endif %}
-  {% if settings.oidc_enabled and settings.local_login_enabled %}<p class="divider">or</p>{% endif %}
-  {% if settings.local_login_enabled %}
-  <form method="post" action="/login" class="stack">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="next" value="{{ next }}">
-    <label>Email <input type="email" name="email" required autocomplete="username"></label>
-    <label>Password <input type="password" name="password" required autocomplete="current-password"></label>
-    <button class="button {% if not settings.oidc_enabled %}primary{% endif %}">Sign in</button>
-  </form>
-  {% endif %}
-</section>
+{% block bare %}
+<div class="auth">
+  <section class="card">
+    <div class="brand"><span class="brand-mark"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/></svg></span> Privacy Trace Scanner</div>
+    <h1>Welcome back</h1>
+    <p class="sub">Sign in to scan and clean up your digital footprint.</p>
+    {% if error %}<p class="callout error">{{ error }}</p>{% endif %}
+    <div class="stack">
+    {% if settings.oidc_enabled %}
+    <a class="button primary block" href="/auth/oidc/login?next={{ next | urlencode }}">Sign in with {{ settings.oidc_display_name }}</a>
+    {% endif %}
+    {% if settings.oidc_enabled and settings.local_login_enabled %}<p class="divider">or</p>{% endif %}
+    {% if settings.local_login_enabled %}
+    <form method="post" action="/login" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ next }}">
+      <label>Email <input type="email" name="email" required autocomplete="username" placeholder="you@example.com"></label>
+      <label>Password <input type="password" name="password" required autocomplete="current-password"></label>
+      <button class="button {% if not settings.oidc_enabled %}primary{% endif %} block">Sign in</button>
+    </form>
+    {% endif %}
+    </div>
+  </section>
+</div>
 {% endblock %}
