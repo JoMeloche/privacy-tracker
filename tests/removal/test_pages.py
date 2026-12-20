@@ -82,3 +82,34 @@ def test_csrf_required(make_client):
     login(client)
     r = client.post("/removal/new", data={"first_name": "a", "last_name": "b", "emails": "a@b.org"})
     assert r.status_code == 400
+
+
+def test_new_campaign_with_company_groups(make_client, run_jobs_inline, monkeypatch, tmp_path):
+    from pts.removal.config import get_settings as removal_settings
+
+    monkeypatch.setenv("PTS_REMOVAL_DRY_RUN", "true")
+    monkeypatch.setenv("PTS_REMOVAL_EVIDENCE_DIR", str(tmp_path / "ev"))
+    removal_settings.cache_clear()
+    client = make_client()
+    login(client)
+    form = client.get("/removal/new")
+    assert 'name="groups" value="data_brokers" checked' in form.text
+    assert 'name="groups" value="telecom" >' in form.text  # off by default
+    assert form.text.count('name="brokers"') < 60  # upstream companies are grouped, not listed
+    r = client.post(
+        "/removal/new",
+        data={
+            "csrf": csrf_from(form.text),
+            "name": "Groups",
+            "first_name": "Jane",
+            "last_name": "Doe",
+            "emails": "jane@example.org",
+            "city": "Austin",
+            "state": "TX",
+            "groups": ["data_brokers"],
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, r.text
+    detail = client.get(r.headers["location"]).text
+    assert "Nuwber Inc" in detail

@@ -71,7 +71,18 @@ async def send_removal_followups(ctx) -> int:
         return n
 
 
-JOB_FUNCTIONS = [run_removal_campaign, poll_removal_replies, send_removal_followups]
+async def continue_removal_campaigns(ctx) -> int:
+    """Hourly: send requests that waited for the daily email limit."""
+    async with db.sessionmaker()() as session:
+        return await _service(session).continue_waiting()
+
+
+JOB_FUNCTIONS = [
+    run_removal_campaign,
+    poll_removal_replies,
+    send_removal_followups,
+    continue_removal_campaigns,
+]
 
 
 def cron_jobs() -> list:
@@ -80,4 +91,5 @@ def cron_jobs() -> list:
     return [
         cron(poll_removal_replies, minute={0, 15, 30, 45}, run_at_startup=False),
         cron(send_removal_followups, hour={14}, minute={0}),
+        cron(continue_removal_campaigns, minute={5}, run_at_startup=False),
     ]

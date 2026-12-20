@@ -50,6 +50,8 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# vendored from f*ck_data_brokers.py, kept byte-identical to upstream
+extend-exclude = ["src/pts/removal/fdb/laws.py", "src/pts/removal/fdb/clock.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

@@ -54,13 +54,21 @@ def mail(text, subject="Re: request", frm="privacy@spokeo.com"):
             "To verify your identity please provide a copy of a government-issued ID.",
             ReplyKind.needs_info,
         ),
-        ("Please use our online form at https://x.example/optout", ReplyKind.needs_info),
+        ("Please use our online form at https://x.example/optout", ReplyKind.use_form),
+        # phrases learned by f*ck_data_brokers
+        ("You should submit your request using our webforms.", ReplyKind.use_form),
+        ("Replies to this automated message are not reviewed.", ReplyKind.acknowledged),
         ("Thank you for contacting us. Your ticket number is 12345.", ReplyKind.acknowledged),
         ("Hello", ReplyKind.unknown),
     ],
 )
 def test_classify(text, kind):
     assert classify(mail(text)) is kind
+
+
+def test_classify_bounces():
+    assert classify(mail("x", subject="Undeliverable: Erasure", frm="a@b.org")) is ReplyKind.bounced
+    assert classify(mail("550 no such user", frm="mailer-daemon@mx.example")) is ReplyKind.bounced
 
 
 def test_classify_ignores_quoted_original():

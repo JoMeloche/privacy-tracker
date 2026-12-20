@@ -44,6 +44,19 @@ class Law(StrEnum):
     generic = "generic"
 
 
+FDB_PREFIX = "fdb-"
+# Campaign form groups of upstream companies: (label, categories, checked by default).
+BROKER_GROUPS: dict[str, tuple[str, tuple[str, ...], bool]] = {
+    "data_brokers": (
+        "Registered data brokers and people-search companies",
+        ("registered_broker", "international_broker"),
+        True,
+    ),
+    "platforms": ("Apps and platforms (your accounts are kept)", ("platform",), False),
+    "telecom": ("Phone companies (your service is kept)", ("telecom",), False),
+}
+
+
 class FormStep(BaseModel):
     """One explicit browser step. Values may reference profile fields as {field}."""
 
@@ -99,6 +112,9 @@ class Broker(BaseModel):
     covers: list[str] = Field(default_factory=list)  # sister sites removed by the same request
     search_url: HttpUrl | None = None  # where the user finds their listing
     recheck_days: int = 90  # listings often reappear; re-scan after this
+    # Upstream place keys (see fdb.laws.PLACES) this company only serves; empty = everyone.
+    places: list[str] = Field(default_factory=list)
+    request_subject: str | None = None  # subject line the company asks for
     methods: list[RemovalMethod]
     notes: str | None = None
     source: str | None = None
@@ -141,6 +157,22 @@ class Catalog(BaseModel):
 
     def for_url(self, url: str) -> Broker | None:
         return next((b for b in self.brokers if b.owns_url(url)), None)
+
+    def curated(self) -> list[Broker]:
+        """Hand-written entries (each one is listed on the campaign form)."""
+        return [b for b in self.brokers if not b.id.startswith(FDB_PREFIX)]
+
+    def in_group(self, group: str, place: str | None) -> list[Broker]:
+        """Upstream (f*ck_data_brokers) companies in ``group`` that apply where the person
+        lives: entries limited to some places (upstream ``only``) are left out elsewhere."""
+        cats = BROKER_GROUPS[group][1]
+        return [
+            b
+            for b in self.brokers
+            if b.id.startswith(FDB_PREFIX)
+            and b.category in cats
+            and (not b.places or place in b.places)
+        ]
 
     def for_region(self, region: str) -> list[Broker]:
         return [b for b in self.brokers if region in b.regions or "global" in b.regions]
@@ -217,12 +249,31 @@ def builtin_catalog() -> Catalog:
     return Catalog.model_validate(yaml.safe_load(text))
 
 
+def fdb_catalog(curated: Catalog, path: str | Path | None = None) -> Catalog:
+    """Companies from f*ck_data_brokers.py that aren't already curated here."""
+    from . import fdb
+
+    domains = {d for b in curated.brokers for d in b.domains}
+    return Catalog(brokers=fdb.upstream_brokers(fdb.load_raw(path), domains))
+
+
 @lru_cache
 def get_catalog() -> Catalog:
     from .config import get_settings
 
+    settings = get_settings()
     cat = builtin_catalog()
-    extra = get_settings().extra_catalog
+    if settings.include_fdb_brokers:
+        path = settings.fdb_brokers_file if Path(settings.fdb_brokers_file).is_file() else None
+        try:
+            cat = Catalog(brokers=cat.brokers + fdb_catalog(cat, path).brokers)
+        except (OSError, ValueError) as e:  # a bad downloaded copy must not break the app
+            import logging
+
+            logging.getLogger(__name__).warning("f*ck_data_brokers list not loaded: %s", e)
+            if path:
+                cat = Catalog(brokers=cat.brokers + fdb_catalog(cat).brokers)
+    extra = settings.extra_catalog
     if extra:
         cat = cat.merged(load_catalog_file(extra))
     return cat

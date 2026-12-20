@@ -16,7 +16,8 @@ from pts import audit
 from pts.auth.deps import current_user
 from pts.db import get_session
 
-from .catalog import Catalog, get_catalog
+from . import fdb
+from .catalog import BROKER_GROUPS, Catalog, get_catalog
 from .config import get_settings
 from .mailbox import MailboxError, MailboxIn, MailboxOut, run_mailbox_test, save_mailbox
 from .models import ManualTask, RemovalCampaign, RemovalMailbox, RemovalRequest, TaskStatus
@@ -81,7 +82,10 @@ class BrokerOut(BaseModel):
 class CampaignIn(BaseModel):
     name: str = Field(max_length=200)
     profile: SubjectProfile
-    broker_ids: list[str] | None = None  # default: every broker in the catalog
+    # Default: curated brokers plus the data broker group for where the person lives.
+    broker_ids: list[str] | None = None
+    # Upstream company groups to add: data_brokers, platforms, telecom.
+    groups: list[str] = Field(default_factory=list)
     start: bool = True
 
 
@@ -270,7 +274,15 @@ async def test_mailbox_route(user: User, svc: Service):
 @router.post("/api/campaigns", response_model=CampaignOut, status_code=201)
 async def create_campaign(body: CampaignIn, user: User, svc: Service, enqueue: EnqueueDep):
     try:
-        camp = await svc.create_campaign(user.id, body.name, body.profile, body.broker_ids)
+        ids = list(body.broker_ids or [])
+        place = fdb.place_of(body.profile)
+        for group in body.groups:
+            if group not in BROKER_GROUPS:
+                raise HTTPException(422, f"Unknown group {group}")
+            ids += [b.id for b in svc.catalog.in_group(group, place)]
+        if body.groups and not body.broker_ids:
+            ids = svc.default_broker_ids(body.profile) + ids
+        camp = await svc.create_campaign(user.id, body.name, body.profile, ids or None)
     except KeyError as e:
         raise HTTPException(422, f"unknown broker {e.args[0]}") from e
     await svc.s.commit()

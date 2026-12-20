@@ -26,6 +26,8 @@ class ReplyKind(StrEnum):
     rejected = "rejected"  # refused, or no record found
     needs_info = "needs_info"  # asks for ID, more details, a form, a call
     acknowledged = "acknowledged"  # automatic receipt / ticket opened
+    use_form = "use_form"  # broker won't act on email; asks for its web form
+    bounced = "bounced"  # our email was not delivered
     unknown = "unknown"
 
 
@@ -66,13 +68,20 @@ _RULES: list[tuple[ReplyKind, re.Pattern[str]]] = [
         ),
     ),
     (
+        ReplyKind.use_form,
+        _any(
+            r"(use|complete|submit|fill (in|out)) (our|the) (online |secure )?(web ?|privacy )?"
+            r"(request )?(form|portal)",
+            r"submit (your|the|a) request (using|through|via|on) (our|the)",
+        ),
+    ),
+    (
         ReplyKind.needs_info,
         _any(
             r"(please|kindly) (provide|send|attach|submit|confirm|complete|call|fill)",
             r"(government|photo|valid)[- ]?(issued )?id\b",
             r"driver.?s licen[sc]e",
             r"verify your identity|additional information|more information|we (need|require)",
-            r"(use|complete|submit) (our|the) (online )?(web )?form",
         ),
     ),
     (
@@ -154,7 +163,42 @@ def parse_email(raw: bytes) -> IncomingEmail:
     )
 
 
+# Reply phrases collected by f*ck_data_brokers (learned.json, MIT): upstream kind -> ours.
+_LEARNED_KINDS = {
+    "received": ReplyKind.acknowledged,
+    "use_form": ReplyKind.use_form,
+    "refused": ReplyKind.rejected,
+    "no_record": ReplyKind.rejected,
+    "done": ReplyKind.completed,
+}
+_BOUNCE_FROM = re.compile(r"^(mailer-daemon|postmaster|mail-daemon|bounces?)@", re.I)
+_BOUNCE_SUBJECT = _any(
+    r"undeliver(able|ed)",
+    r"delivery (status notification|has failed|failure|incomplete)",
+    r"(mail|message) delivery (failed|failure)",
+    r"returned mail",
+    r"failure notice",
+    r"address not found",
+)
+
+
+def is_bounce(mail: IncomingEmail) -> bool:
+    return bool(_BOUNCE_FROM.search(mail.from_addr)) or bool(_BOUNCE_SUBJECT.search(mail.subject))
+
+
+def _learned(text: str) -> ReplyKind | None:
+    from . import fdb
+
+    low = " ".join(text.lower().split())
+    for phrase, kind in fdb.learned_phrases():
+        if phrase in low and kind in _LEARNED_KINDS:
+            return _LEARNED_KINDS[kind]
+    return None
+
+
 def classify(mail: IncomingEmail) -> ReplyKind:
+    if is_bounce(mail):
+        return ReplyKind.bounced
     text = f"{mail.subject}\n{mail.text}"
     # Drop quoted copies of our own request so its wording doesn't match the rules.
     text = re.split(
@@ -162,6 +206,8 @@ def classify(mail: IncomingEmail) -> ReplyKind:
     )[0]
     text = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(">"))
     for kind, pat in _RULES:
+        if kind is not ReplyKind.confirm_link and (learned := _learned(text)):
+            return learned
         if pat.search(text):
             if kind is ReplyKind.confirm_link and not URL_RE.search(mail.text):
                 continue
