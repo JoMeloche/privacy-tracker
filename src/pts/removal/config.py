@@ -62,8 +62,8 @@ class RemovalSettings(BaseSettings):
     # newer list to fdb_brokers_file, which is used instead of the bundled one when present.
     include_fdb_brokers: bool = True
     fdb_brokers_file: str = "./data/removal/fdb-brokers.json"
-    # Most emails sent per user per day; the rest wait for the next run (Gmail allows ~500).
-    max_emails_per_day: int = 100
+    # Most emails sent per user per day; the rest go out automatically on the following days.
+    max_emails_per_day: int = 10
 
     # Extra catalog file merged over the built-in one (e.g. imported CA registry).
     extra_catalog: str | None = None

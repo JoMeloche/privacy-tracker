@@ -68,9 +68,9 @@ API: `GET|PUT|DELETE /removal/api/mailbox` and `POST /removal/api/mailbox/test`.
 | `PTS_REMOVAL_EXTRA_CATALOG` | | Extra YAML catalog merged over the built-in one |
 | `PTS_REMOVAL_INCLUDE_FDB_BROKERS` | `true` | Add the f\*ck_data_brokers company list to the catalog |
 | `PTS_REMOVAL_FDB_BROKERS_FILE` | `./data/removal/fdb-brokers.json` | Newer copy of that list from `update-brokers`; the bundled copy is used when it's missing or broken |
-| `PTS_REMOVAL_MAX_EMAILS_PER_DAY` | `100` | Emails each user sends per 24 hours (`0` for no limit). The rest wait and go out on later runs |
+| `PTS_REMOVAL_MAX_EMAILS_PER_DAY` | `10` | Emails each user sends per 24 hours, follow-ups included (`0` for no limit). The rest are sent automatically every day until the campaign is done |
 
-For Gmail or Outlook, use an app password. Provider limits are around 500 messages per day, so a full campaign of about 1,000 companies is spread over several days by `PTS_REMOVAL_MAX_EMAILS_PER_DAY`.
+For Gmail or Outlook, use an app password. Provider limits are around 500 messages per day, but sending few emails a day keeps your mailbox from being flagged as spam. With the default of 10 a day, a full campaign of about 700 companies goes out automatically over a couple of months; raise `PTS_REMOVAL_MAX_EMAILS_PER_DAY` to go faster.
 
 ## Broker catalog
 
