@@ -21,6 +21,7 @@
   }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }  /* beats display:flex on labels */
 body { margin: 0; line-height: 1.5; -webkit-font-smoothing: antialiased; }
 a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
 h1 { font-size: 1.6rem; letter-spacing: -.02em; margin: 0 0 .25rem; }
@@ -181,3 +182,39 @@ details.card[open] summary { margin-bottom: 1rem; }
 .auth .brand { justify-content: center; margin-bottom: 1.25rem; font-size: 1.05rem; }
 .auth h1 { text-align: center; font-size: 1.35rem; }
 .auth .sub { text-align: center; color: var(--muted); margin: 0 0 1.5rem; font-size: .92rem; }
+
+/* Scan type picker */
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .75rem; }
+.choice { position: relative; display: block; flex: none; padding: .9rem 1rem; border: 1px solid var(--line);
+  border-radius: var(--radius-sm); background: var(--bg); cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.choice:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.choice input { position: absolute; opacity: 0; pointer-events: none; }
+.choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.choice strong { display: flex; gap: .4rem; align-items: center; font-size: .95rem; }
+.choice span.desc { display: block; font-weight: 400; font-size: .82rem; color: var(--muted); margin-top: .2rem; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+legend { font-weight: 550; font-size: .92rem; margin-bottom: .5rem; padding: 0; }
+.field-help { background: var(--bg-soft); border-radius: var(--radius-sm); padding: .75rem 1rem; font-size: .85rem;
+  color: var(--muted); font-weight: 400; }
+.field-help strong { color: var(--fg); font-weight: 550; }
+.field-help ul { margin: .35rem 0 0; padding-left: 1.1rem; }
+
+/* Help: steps under a setting, guide page */
+details.help { font-size: .84rem; margin-top: .45rem; }
+details.help summary { cursor: pointer; color: var(--accent); font-weight: 500; list-style: none; }
+details.help summary::-webkit-details-marker { display: none; }
+details.help summary::before { content: "+ "; } details.help[open] summary::before { content: "− "; }
+details.help ol { margin: .5rem 0 0; padding-left: 1.2rem; color: var(--muted); }
+details.help li { margin: .2rem 0; }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 1.75rem; }
+.step { position: relative; padding-left: 3rem; }
+.step .num { position: absolute; left: 1.25rem; top: 1.3rem; display: grid; place-items: center; width: 26px; height: 26px;
+  border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: .85rem; }
+.step h3 { margin: 0 0 .25rem; font-size: 1rem; } .step p { margin: 0; color: var(--muted); font-size: .88rem; }
+.guide h2 { margin-top: 2.25rem; } .guide .card p:first-child { margin-top: 0; } .guide .card p:last-child { margin-bottom: 0; }
+.guide .card ul, .guide .card ol { margin: .25rem 0; padding-left: 1.2rem; } .guide li { margin: .3rem 0; }
+.toc { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .5rem; }
+pre { background: var(--bg-soft); border-radius: var(--radius-sm); padding: .75rem 1rem; overflow-x: auto; margin: .5rem 0; }
+pre code { background: none; padding: 0; }

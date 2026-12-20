@@ -2,7 +2,7 @@
 {% block title %}Scans · Privacy Trace Scanner{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>Scans</h1><p class="muted">Your recent privacy scans and what they found.</p></div>
+  <div><h1>Scans</h1><p class="muted">Your recent privacy scans and what they found. New here? Read the <a href="/guide">quick guide</a>.</p></div>
   <a class="button primary" href="/scans/new">+ New scan</a>
 </div>
 {% if jobs %}
@@ -32,11 +32,15 @@
 </table>
 </div>
 {% else %}
+<div class="steps">
+  <div class="card step"><span class="num">1</span><h3>Scan</h3><p>Enter your emails, usernames, name, address or phone. One scan checks them all.</p></div>
+  <div class="card step"><span class="num">2</span><h3>Review</h3><p>See accounts, breaches and people-search listings, sorted by severity.</p></div>
+  <div class="card step"><span class="num">3</span><h3>Remove</h3><p>Turn findings into removal requests sent from your own email, and track replies.</p></div>
+</div>
 <div class="card empty">
-  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/></svg>
   <h2 style="margin:.25rem 0">No scans yet</h2>
-  <p>Start with your own email, username or domain to see what's public about you.</p>
-  <a class="button primary" href="/scans/new">Run your first scan</a>
+  <p>Start with your own email, username or name to see what's public about you.</p>
+  <p class="actions" style="justify-content:center"><a class="button primary" href="/scans/new">Run your first scan</a> <a class="button" href="/guide">Read the quick guide</a></p>
 </div>
 {% endif %}
 {% endblock %}

@@ -130,3 +130,44 @@ async def test_dropped_connection_is_retried(make_http):
     status, _ = await check_site(client, site, "alice")
     await client.aclose()
     assert status is Status.found and calls["n"] == 2
+
+
+def test_guide_and_scan_form_help(make_client):
+    client = make_client()
+    login(client)
+    guide = client.get("/guide")
+    assert (
+        guide.status_code == 200 and "Quick guide" in guide.text and "Scan everything" in guide.text
+    )
+    form = client.get("/scans/new").text
+    assert form.count('name="target"') == 1 and "Recommended" in form
+    settings = client.get("/settings").text
+    assert "How to get it" in settings and "reddit.com/prefs/apps" in settings
+
+
+def test_single_value_scan_rejects_several_lines(make_client, run_jobs_inline):
+    client = make_client()
+    login(client)
+    page = client.get("/scans/new")
+    r = client.post(
+        "/scans",
+        data={
+            "csrf": csrf_from(page.text),
+            "scanner": "echo",
+            "target": "one\ntwo",
+            "purpose": "self",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 400 and "one value at a time" in r.text
+    r = client.post(
+        "/scans",
+        data={
+            "csrf": csrf_from(page.text),
+            "scanner": "echo",
+            "target": "\n one \n",
+            "purpose": "self",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
