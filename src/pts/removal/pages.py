@@ -22,10 +22,59 @@ from .catalog import BROKER_GROUPS, Catalog
 from .config import get_settings
 from .from_scan import build_plan
 from .mailbox import MailboxError, MailboxIn, mail_status, run_mailbox_test, save_mailbox
-from .models import ManualTask, RemovalCampaign, RemovalMailbox, RemovalRequest, TaskStatus
+from .models import (
+    ManualTask,
+    RemovalCampaign,
+    RemovalMailbox,
+    RemovalRequest,
+    TaskKind,
+    TaskStatus,
+)
 from .profile import Address, SubjectProfile
 
 router = APIRouter(include_in_schema=False)
+
+
+# The to-do list is shown in these groups, in this order: (key, title, what "do all" offers).
+TASK_GROUPS: list[tuple[str, str, str]] = [
+    ("confirm", "Confirmation links to open", "submitted"),
+    ("details", "Details to add to a campaign", ""),
+    ("replies", "Replies to read", "dismissed"),
+    ("optouts", "Opt-outs to finish by hand", "submitted"),
+    ("escalate", "Companies that ignored you", "dismissed"),
+    ("breaches", "Services that leaked your data", "dismissed"),
+    ("accounts", "Accounts the scan found", "dismissed"),
+]
+BULK_LABELS = {
+    "submitted": "I did all of these, keep tracking",
+    "dismissed": "Dismiss all of these",
+}
+
+
+def task_group(t: ManualTask) -> str:
+    bid = t.request.broker_id
+    if bid.startswith("account-"):
+        return "accounts"
+    if bid.startswith("breach-"):
+        return "breaches"
+    return {
+        TaskKind.confirm_link: "confirm",
+        TaskKind.missing_info: "details",
+        TaskKind.review_reply: "replies",
+        TaskKind.escalate: "escalate",
+    }.get(t.kind, "optouts")
+
+
+def _open_tasks_query(user_id: uuid.UUID):
+    return (
+        select(ManualTask)
+        .where(ManualTask.owner_id == user_id, ManualTask.status == TaskStatus.open)
+        .options(
+            selectinload(ManualTask.request).selectinload(RemovalRequest.campaign),
+            selectinload(ManualTask.request).selectinload(RemovalRequest.tasks),
+        )
+        .order_by(ManualTask.created_at)
+    )
 
 
 def _split(text: str) -> list[str]:
@@ -63,18 +112,19 @@ async def index(request: Request, user: User, svc: Service):
         .scalars()
         .all()
     )
-    q = (
-        select(ManualTask)
-        .where(ManualTask.owner_id == user.id, ManualTask.status == TaskStatus.open)
-        .options(selectinload(ManualTask.request).selectinload(RemovalRequest.campaign))
-        .order_by(ManualTask.created_at)
-    )
-    tasks = []
-    for t in (await svc.s.execute(q)).scalars().all():
+    by_group: dict[str, list] = {}
+    for t in (await svc.s.execute(_open_tasks_query(user.id))).scalars().all():
         prof = svc.profile_of(t.request.campaign)
         vals = prof.values(t.request.broker_id)
         wanted = t.payload.get("fields") or []
-        tasks.append((t, {k: v for k, v in vals.items() if k in wanted}))
+        by_group.setdefault(task_group(t), []).append(
+            (t, {k: v for k, v in vals.items() if k in wanted})
+        )
+    task_groups = [
+        (key, title, BULK_LABELS.get(bulk) and bulk, BULK_LABELS.get(bulk), by_group[key])
+        for key, title, bulk in TASK_GROUPS
+        if key in by_group
+    ]
     summaries = []
     for c in camps:
         counts: dict[str, int] = {}
@@ -86,7 +136,8 @@ async def index(request: Request, user: User, svc: Service):
         "removal/index.html",
         user=user,
         campaigns=summaries,
-        tasks=tasks,
+        task_groups=task_groups,
+        task_count=sum(len(g[-1]) for g in task_groups),
         **(await _status_context(svc, user)),
     )
 
@@ -302,6 +353,31 @@ async def run(campaign_id: uuid.UUID, user: User, svc: Service, enqueue: Enqueue
     camp = await _campaign(svc, user, campaign_id)
     await enqueue("run_removal_campaign", str(camp.id))
     return RedirectResponse(f"/removal/campaigns/{camp.id}", status_code=303)
+
+
+@router.post("/tasks/bulk", dependencies=[Depends(verify_csrf)])
+async def finish_task_group(
+    user: User, svc: Service, group: str = Form(...), outcome: str = Form(...)
+):
+    """Close every open to-do in one group of the list at once."""
+    allowed = {key: bulk for key, _, bulk in TASK_GROUPS}
+    if not allowed.get(group) or outcome != allowed[group]:
+        raise HTTPException(400)
+    tasks = (await svc.s.execute(_open_tasks_query(user.id))).scalars().all()
+    done = 0
+    for t in tasks:
+        if task_group(t) == group and t.status is TaskStatus.open:
+            await svc.complete_task(t, outcome)
+            done += 1
+    await audit.record(
+        svc.s,
+        "removal.tasks_bulk",
+        commit=False,
+        user_id=user.id,
+        detail={"group": group, "outcome": outcome, "count": done},
+    )
+    await svc.s.commit()
+    return RedirectResponse("/removal/", status_code=303)
 
 
 @router.post("/tasks/{task_id}", dependencies=[Depends(verify_csrf)])

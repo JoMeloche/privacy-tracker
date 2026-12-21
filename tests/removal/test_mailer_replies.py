@@ -48,8 +48,13 @@ def mail(text, subject="Re: request", frm="privacy@spokeo.com"):
         ),
         ("Your information has been removed from our site.", ReplyKind.completed),
         ("Your opt-out request has been completed.", ReplyKind.completed),
-        ("We were unable to locate any records matching your information.", ReplyKind.rejected),
-        ("We do not have any personal information about you.", ReplyKind.rejected),
+        ("We were unable to locate any records matching your information.", ReplyKind.no_record),
+        ("We do not have any personal information about you.", ReplyKind.no_record),
+        ("Your request has been denied.", ReplyKind.rejected),
+        (
+            "We could not find any records. Please provide your street address.",
+            ReplyKind.needs_info,
+        ),
         (
             "To verify your identity please provide a copy of a government-issued ID.",
             ReplyKind.needs_info,
