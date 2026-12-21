@@ -28,6 +28,8 @@ dependencies = [
   "email-validator>=2.1",
   "playwright>=1.45",
   "pyyaml>=6.0",
+  # PDF reports
+  "reportlab>=4.0",
 ]
 
 [project.optional-dependencies]

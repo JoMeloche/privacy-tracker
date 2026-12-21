@@ -30,6 +30,7 @@
       <span class="nav-label">Workspace</span>
       <a href="/" class="{{ 'active' if path == '/' or (path.startswith('/scans/') and path != '/scans/new') }}">{{ icon("scans") }} Scans</a>
       <a href="/scans/new" class="{{ 'active' if path == '/scans/new' }}">{{ icon("plus") }} New scan</a>
+      <a href="/teams/" class="{{ 'active' if path.startswith('/teams') }}">{{ icon("users") }} Team workspaces</a>
       <a href="/removal/" class="{{ 'active' if path.startswith('/removal') }}">{{ icon("trash") }} Data removal</a>
       <a href="/guide" class="{{ 'active' if path == '/guide' }}">{{ icon("guide") }} Quick guide</a>
       {% block nav_extra %}{% endblock %}

@@ -156,7 +156,7 @@ async def scan_report(
     user: User = Depends(current_user),
     session: AsyncSession = Depends(get_session),
 ):
-    if fmt not in reports.FORMATS:
+    if fmt not in reports.FORMATS and fmt != "pdf":
         raise HTTPException(404, "Unknown report format")
     job = await session.get(ScanJob, job_id)
     if job is None or (job.user_id != user.id and not user.is_admin):
@@ -164,7 +164,12 @@ async def scan_report(
     if not job.result:
         raise HTTPException(409, "This scan has no results yet")
     result = ScanResult.model_validate(job.result)
-    body, media_type = reports.export(result, fmt)
+    if fmt == "pdf":
+        from pts.reports_pdf import MEDIA_TYPE, scan_pdf
+
+        body, media_type = scan_pdf(result), MEDIA_TYPE
+    else:
+        body, media_type = reports.export(result, fmt)
     filename = f"pts-{job.scanner}-{str(job.id)[:8]}.{fmt}"
     return Response(
         body,

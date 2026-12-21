@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% block title %}{{ ws.name }} · Team workspaces{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="muted small-text"><a href="/teams/">Team workspaces</a> / {{ ws.name }}</p>
+    <h1>{{ ws.name }}</h1>
+    <p class="muted">Purpose: {{ ws.purpose }} · Your role: <span class="badge">{{ role.value }}</span></p>
+  </div>
+  <span class="actions">
+    <a class="button primary" href="/teams/{{ ws.id }}/report.pdf">Download PDF report</a>
+  </span>
+</div>
+
+{% set ns = namespace(high=0, total=0, scanned=0) %}
+{% for s, job, c in people %}{% if c %}{% set ns.high = ns.high + c.high %}{% set ns.total = ns.total + c.total %}{% set ns.scanned = ns.scanned + 1 %}{% endif %}{% endfor %}
+<div class="stats">
+  <div class="stat"><div class="label">People</div><div class="value">{{ people | length }}</div></div>
+  <div class="stat"><div class="label">Scanned</div><div class="value">{{ ns.scanned }}</div></div>
+  <div class="stat"><div class="label">Findings</div><div class="value">{{ ns.total }}</div></div>
+  <div class="stat"><div class="label">High severity</div><div class="value">{{ ns.high }}</div></div>
+</div>
+{% if running %}
+<p class="callout"><span><span class="status running">scanning</span> Some scans are still running. This page refreshes every 5 seconds.</span></p>
+<script>setTimeout(() => location.reload(), 5000);</script>
+{% endif %}
+
+<div class="row" id="people"><h2>People</h2>
+  {% if can_edit and people %}
+  <form method="post" action="/teams/{{ ws.id }}/scan-all" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="button small">Scan everyone</button>
+  </form>
+  {% endif %}
+</div>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Person</th><th>Scanned for</th><th>Last scan</th><th>High</th><th>Medium</th><th>Low</th>{% if can_edit %}<th></th>{% endif %}</tr></thead>
+  <tbody>
+  {% for s, job, c in people %}
+    <tr>
+      <td><strong>{{ s.name }}</strong>{% if s.notes %}<br><span class="muted small-text">{{ s.notes | truncate(60) }}</span>{% endif %}</td>
+      <td class="small-text">{{ s.identifiers.splitlines() | join(", ") | truncate(70) }}</td>
+      <td>{% if job %}<a href="/teams/{{ ws.id }}/scans/{{ job.id }}">{{ job.created_at.strftime("%Y-%m-%d") }}</a> <span class="status {{ job.status.value }}">{{ job.status.value }}</span>{% else %}<span class="muted">never</span>{% endif %}</td>
+      <td>{{ c.high if c else "" }}</td><td>{{ c.medium if c else "" }}</td><td>{{ c.low if c else "" }}</td>
+      {% if can_edit %}
+      <td>
+        <span class="actions">
+        <form method="post" action="/teams/{{ ws.id }}/subjects/{{ s.id }}/scan" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="button small">Scan</button></form>
+        <form method="post" action="/teams/{{ ws.id }}/subjects/{{ s.id }}/delete" class="inline"
+          onsubmit="return confirm('Remove this person from the workspace? Their scans stay in the list.')">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="button small">Remove</button></form>
+        </span>
+      </td>
+      {% endif %}
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="muted">No one yet.{% if can_edit %} Add the first person below.{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+{% if can_edit %}
+<details class="card" style="margin-top:1rem" {% if not people %}open{% endif %}>
+  <summary>Add a person</summary>
+  <form method="post" action="/teams/{{ ws.id }}/subjects" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Name <input name="name" required maxlength="200" placeholder="e.g. Alex Martin"></label>
+    <label>What to scan
+      <textarea name="identifiers" required rows="4" maxlength="1000" spellcheck="false" placeholder="One per line, for example:&#10;alex@acme.com&#10;alexmartin&#10;Alex Martin"></textarea>
+      <span class="hint">Emails, usernames, full name or phone, one per line. They are checked with <strong>Scan everything</strong>.</span>
+    </label>
+    <label>Notes <span class="muted">(optional)</span> <input name="notes" maxlength="500" placeholder="e.g. Finance, has admin access"></label>
+    <label style="flex-direction:row;align-items:flex-start;gap:.6rem"><input type="checkbox" name="consent" value="true" required>
+      <span>This person knows about this audit and agreed to it.</span></label>
+    <label>How did they agree? <span class="muted">(optional)</span>
+      <input name="consent_note" maxlength="500" placeholder="e.g. Signed the audit consent form on 2026-12-01"></label>
+    <label style="flex-direction:row;align-items:center;gap:.6rem"><input type="checkbox" name="scan_now" value="true" checked> Scan now</label>
+    <div><button class="button primary">Add person</button></div>
+  </form>
+</details>
+{% endif %}
+
+<h2 id="scans">Shared scans</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>When</th><th>Person</th><th>Scanner</th><th>Run by</th><th>Status</th><th>Findings</th>{% if can_edit %}<th></th>{% endif %}</tr></thead>
+  <tbody>
+  {% for job, link, email, person, c in scans %}
+    <tr>
+      <td><a href="/teams/{{ ws.id }}/scans/{{ job.id }}">{{ job.created_at.strftime("%Y-%m-%d %H:%M") }}</a></td>
+      <td>{{ person or "" }}</td>
+      <td>{{ job.scanner }}</td>
+      <td class="small-text">{{ email }}</td>
+      <td><span class="status {{ job.status.value }}">{{ job.status.value }}</span></td>
+      <td>{{ c.total if c else "" }}</td>
+      {% if can_edit %}
+      <td><form method="post" action="/teams/{{ ws.id }}/scans/{{ job.id }}/unlink" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="button small" title="The scan stays in its owner's list">Unshare</button></form></td>
+      {% endif %}
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="muted">No scans yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if can_edit and my_scans %}
+<form method="post" action="/teams/{{ ws.id }}/scans" class="inline" style="margin-top:.75rem">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Share one of your scans
+    <select name="job_id" required>{% for j in my_scans %}<option value="{{ j.id }}">{{ j.created_at.strftime("%Y-%m-%d") }} · {{ j.scanner }} · {{ (j.options.get("original_filename") or j.target) | truncate(40) }}</option>{% endfor %}</select></label>
+  <label>for
+    <select name="subject_id"><option value="">no one in particular</option>{% for s, _, _ in people %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></label>
+  <button class="button small">Share</button>
+</form>
+{% endif %}
+
+<h2>Reports</h2>
+<p class="muted">One report for the whole workspace: a summary per person, then each person's findings, most severe first. It uses each person's latest scan.</p>
+<p class="actions">
+  {% for fmt in formats %}<a class="button small{{ ' primary' if fmt == 'pdf' }}" href="/teams/{{ ws.id }}/report.{{ fmt }}">{{ fmt | upper }}</a>{% endfor %}
+  <a class="button small" href="/teams/{{ ws.id }}/report.pdf?history=true" title="Every finished scan, not only the latest">PDF with full history</a>
+</p>
+
+{% if is_owner %}
+<h2 id="members">Members</h2>
+<p class="muted">Owners manage members and settings. Editors add people and run scans. Viewers read results and download reports. Add people by the email they sign in with; they can be added before their first sign-in. Site admins can open every workspace.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Email</th><th>Account</th><th>Role</th><th></th></tr></thead>
+  <tbody>
+  {% for m, u in members %}
+    <tr>
+      <td>{{ m.email }}</td>
+      <td class="small-text">{{ (u.display_name or "signed up") if u else "not signed in yet" }}</td>
+      <td>
+        <form method="post" action="/teams/{{ ws.id }}/members" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="email" value="{{ m.email }}">
+          <select name="role">{% for r in roles %}<option value="{{ r.value }}" {% if m.role == r %}selected{% endif %}>{{ r.value }}</option>{% endfor %}</select>
+          <button class="button small">Save</button>
+        </form>
+      </td>
+      <td><form method="post" action="/teams/{{ ws.id }}/members/{{ m.id }}/delete" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="button small">Remove</button></form></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<form method="post" action="/teams/{{ ws.id }}/members" class="inline" style="margin-top:.75rem">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="email" name="email" required placeholder="name@company.com" aria-label="New member email" style="max-width:280px">
+  <select name="role" aria-label="Role">{% for r in roles %}<option value="{{ r.value }}" {% if r.value == "viewer" %}selected{% endif %}>{{ r.value }}</option>{% endfor %}</select>
+  <button class="button small primary">Add</button>
+</form>
+
+<details class="card" style="margin-top:2rem" id="settings">
+  <summary>Workspace settings</summary>
+  <form method="post" action="/teams/{{ ws.id }}/settings" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Name <input name="name" required maxlength="200" value="{{ ws.name }}"></label>
+    <label>Purpose <textarea name="purpose" required rows="2">{{ ws.purpose }}</textarea></label>
+    <div><button class="button">Save</button></div>
+  </form>
+  <div style="height:1.5rem"></div>
+  <form method="post" action="/teams/{{ ws.id }}/delete" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Delete this workspace <span class="hint">Removes the people list, members and sharing. Scans stay with whoever ran them. Type the workspace name to confirm.</span>
+      <input name="confirm" required autocomplete="off" placeholder="{{ ws.name }}"></label>
+    <div><button class="button">Delete workspace</button></div>
+  </form>
+</details>
+{% endif %}
+{% endblock %}

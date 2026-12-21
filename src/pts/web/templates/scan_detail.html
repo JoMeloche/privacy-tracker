@@ -36,6 +36,7 @@
   <div class="row" style="margin-bottom:.75rem">
     <span class="muted small-text">{% for s in summaries %}{{ s.title }}: {{ s.value }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
     <span class="actions">
+      <a class="button small" href="/scans/{{ job.id }}/report.pdf">PDF</a>
       <a class="button small" href="/scans/{{ job.id }}/report.html">HTML</a>
       <a class="button small" href="/scans/{{ job.id }}/report.csv">CSV</a>
       <a class="button small" href="/scans/{{ job.id }}/report.json">JSON</a>
