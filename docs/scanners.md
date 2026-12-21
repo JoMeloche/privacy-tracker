@@ -13,6 +13,10 @@ turns one or many results into a downloadable report, served at
 | `email` | email | Breaches (XposedOrNot, plus Have I Been Pwned with `PTS_HIBP_API_KEY`), Gravatar profile, published PGP key, public GitHub commits made with the address, and username discovery on the part before the @ (skipped for role addresses like info@). |
 | `everything` | mixed text | One search for many inputs: emails, usernames, full names, home addresses, phone numbers and domains, one per line. Each line is detected and sent to the right checks. Full names are turned into likely usernames. Names, addresses and phones are searched on the web and results on people-search/data broker sites are flagged, with the removal catalog's broker id when known. Queries no search engine could answer come back as ready-made search links. |
 | `metadata` | file path | Runs ExifTool and flags GPS coordinates (high), author/owner names, device serials, local file paths, location names (medium), device/software (low). `strip_metadata()` writes a cleaned copy. |
+| `phone` | phone number | Offline details from libphonenumber (valid or not, country, area, original carrier, line type such as mobile/VoIP, time zone), then web searches for every common way of writing the number. Results on people-search sites become `people.listing` findings (so *Request removal* picks them up), plus caller-ID / spam report sites, public WhatsApp/Telegram links and other pages that print the number. |
+| `leaks` | email, username or domain | Paste-site search (Pastebin, Rentry, JustPaste.it, paste.ee, Gist and ~15 others) through the web search engines below. The top pastes are downloaded to confirm the term is really there and to spot `term:password` lines (passwords are masked before they are stored). Public code search through grep.app, or GitHub code search with `PTS_GITHUB_TOKEN`. |
+| `documents` | domain | "Dork" style searches for documents, spreadsheets, backups, logs and config files indexed under the domain, pages with words like "confidential", and open folder listings. Probes ~17 paths that should never be public (`/.env`, `/.git/config`, `backup.zip`, `dump.sql`, `phpinfo.php`, private keys...) and only reports them when the content looks like the real file. Flags private-sounding paths in `robots.txt`. With ExifTool, reads author/software metadata from the first 5 documents found. |
+| `domainwatch` | domain | Domain monitoring. Look-alike domains (other TLDs, homoglyphs like rn/m and 0/o, typos, swapped or missing letters, hyphens, phishing words like `-login`) checked in DNS: a mail server is high severity, a website medium, registered-only low, and look-alikes on your own IPs are marked as probably yours. TLS certificates on the domain, www and new subdomains: expired, expiring within 7/30 days, or untrusted. New subdomains: first certificate in the last 30 days, or not in `known_subdomains`. Written from scratch, no dnstwist code. |
 
 ## Web search (SearXNG, bundled)
 
@@ -49,6 +53,10 @@ Common: `timeout`, `concurrency`, `http_client` (inject an httpx client, used by
 - `username`: `sites` (list of site names), `tokens` (e.g. `{"GITHUB_TOKEN": "..."}`; env vars also work).
 - `harvest`: `subdomains` / `emails` (set `False` to skip), `resolve_limit` (default 200),
   `include_external_emails`, `email_pages`, `dns_timeout`, `resolver` (inject for tests).
+- `phone`: `default_region` (for numbers without +country code, default `US`; North American numbers work either way), `web_search` (`False` for offline details only), `max_web_searches` (default 4).
+- `leaks`: `pastes` / `code` (set `False` to skip), `max_fetch` (pastes downloaded to confirm, default 10).
+- `documents`: `web_search` / `probe` / `metadata` (set `False` to skip), `max_metadata_docs` (default 5), `max_download_mb` (default 10).
+- `domainwatch`: `lookalikes` / `certificates` / `subdomains` (set `False` to skip), `max_lookalikes` (default 400), `new_days` (default 30), `known_subdomains` (list; anything else is reported as new), `hosts` (extra hosts for the certificate check), `cert_limit` (default 12), `cert_warn_days` (default 30), `resolver` / `cert_fetcher` (inject for tests).
 - `metadata`: `exiftool` (path; or env `PTS_EXIFTOOL`), `original_filename`, `include_all_tags`.
 
 ## Local use

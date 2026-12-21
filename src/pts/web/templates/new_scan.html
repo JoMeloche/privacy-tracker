@@ -29,7 +29,21 @@
     "rows": 1,
     "placeholder": "example.com",
     "help": ["Enter <strong>one domain</strong> you own or are allowed to audit, without https://.",
-             "We list subdomains from public certificate logs, DNS records and email addresses published for it."],
+             "The checks depend on the scan type chosen above: subdomains and DNS, look-alike domains and certificates, or exposed files."],
+  },
+  "phone": {
+    "label": "Phone number",
+    "rows": 1,
+    "placeholder": "+1 514 555 0199",
+    "help": ["Enter <strong>one phone number</strong>, with the country code (+1, +44...) if it isn't North American.",
+             "We show the carrier, line type and area tied to it, and look for it on people-search sites, caller-ID sites and other web pages."],
+  },
+  "term": {
+    "label": "Email, username or domain",
+    "rows": 1,
+    "placeholder": "jo@example.com",
+    "help": ["Enter <strong>one email, username or domain</strong>.",
+             "We search paste sites (Pastebin and others) and public code for it, and flag pastes that show a password next to it. Passwords are never shown in full."],
   },
   "file": {
     "label": "File",
