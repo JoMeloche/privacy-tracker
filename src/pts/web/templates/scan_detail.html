@@ -7,7 +7,11 @@
     <h1>{{ (job.options.get("original_filename") or job.target) | truncate(80) }}</h1>
     <p class="muted">Purpose: {{ job.purpose }}</p>
   </div>
-  <span class="status {{ job.status.value }}">{{ job.status.value }}</span>
+  <span class="actions">
+    {% if job.options.get("monitor_id") %}<a class="button small" href="/monitoring/#scheduled">Scheduled scan</a>
+    {% elif not job.options.get("original_filename") %}<a class="button small" href="/monitoring/?scan={{ job.id }}#scheduled" title="Re-run this scan on a schedule and get alerts when something new appears">Watch for changes</a>{% endif %}
+    <span class="status {{ job.status.value }}">{{ job.status.value }}</span>
+  </span>
 </div>
 {% if job.status.value in ("queued", "running") %}
 <div class="card empty">

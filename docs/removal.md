@@ -17,7 +17,7 @@
    * Confirmation links are opened automatically, but **only on the broker's own domains** (`PTS_REMOVAL_AUTO_CONFIRM_LINKS`).
    * Requests for ID or more information become tasks. You decide what to share.
 4. **Follow-ups.** When the legal deadline of the law used passes (30 days for GDPR and PIPEDA, 45 for CCPA and most US state laws, and so on) plus a grace period, a follow-up is sent in the same email thread. After `PTS_REMOVAL_MAX_FOLLOWUPS` follow-ups, you get an escalation task naming the regulator to complain to and how to file. Form-only brokers get a "check the listing is gone" task instead.
-5. **Re-checks.** Listings come back. Completed requests are sent again after the broker's `recheck_days` (90 by default).
+5. **Re-checks.** Listings come back. For people-search sites, the app looks for your listing again 45 days after a removal (`PTS_REMOVAL_VERIFY_AFTER_DAYS`) and every 45 days after that. If it's back, the request reopens, is sent again and you get an alert; if the check can't tell, you get a to-do. Other companies are simply asked again after their `recheck_days` (90 by default). See [monitoring.md](monitoring.md#re-checking-removed-listings).
 
 Every send, form submission and confirmation link is written to the audit log.
 

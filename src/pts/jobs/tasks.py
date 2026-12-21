@@ -1,3 +1,4 @@
+import logging
 import traceback
 import uuid
 from datetime import UTC, datetime
@@ -5,6 +6,8 @@ from datetime import UTC, datetime
 from pts import app_settings
 from pts.db import sessionmaker
 from pts.models import JobStatus, ScanJob
+
+log = logging.getLogger(__name__)
 
 
 async def run_scan(ctx: dict, job_id: str) -> str:
@@ -32,4 +35,10 @@ async def run_scan(ctx: dict, job_id: str) -> str:
             traceback.print_exc()
         job.finished_at = datetime.now(UTC)
         await session.commit()
+        try:  # change and breach alerts; never fails the scan
+            from pts.monitoring.service import on_scan_finished
+
+            await on_scan_finished(session, job)
+        except Exception:  # noqa: BLE001
+            log.exception("alerts for scan %s failed", job.id)
         return job.status.value

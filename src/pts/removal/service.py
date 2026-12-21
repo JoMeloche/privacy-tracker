@@ -5,7 +5,8 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from typing import Any
 
 import httpx
 from sqlalchemy import select
@@ -34,8 +35,11 @@ from .models import (
 )
 from .profile import ProfileCipher, SubjectProfile
 from .replies import IncomingEmail, ReplyKind, classify, extract_links
+from .verify import ListingCheck, Verdict, verifiable
 
 log = logging.getLogger(__name__)
+# (broker, profile) -> is the listing back? See pts.removal.verify.check_listing.
+ListingChecker = Callable[[Broker, SubjectProfile], Awaitable[ListingCheck]]
 DAILY_LIMIT_REASON = "waiting: daily email limit reached, sends on the next run"
 
 # Task titles for sites that came from a scan rather than the catalog.
@@ -92,6 +96,23 @@ class RemovalService:
         self.cipher = ProfileCipher(
             settings.profile_key.get_secret_value() if settings.profile_key else None
         )
+        # Alerts for the owner (replies, new to-dos, listings back), sent by the job that
+        # used this service through pts.monitoring.notify.deliver.
+        self.notices: list[Any] = []
+
+    def _notice(self, owner_id: uuid.UUID, event: str, title: str, body: str, path: str) -> None:
+        try:
+            from pts.monitoring.notify import Notice, link
+        except ImportError:  # monitoring is optional for the removal module
+            return
+        self.notices.append(Notice(owner_id, event, title, body, link(path)))
+
+    def recheck_after(self, broker: Broker, now: dt.datetime) -> dt.datetime:
+        """When to look again after a removal: soon for brokers with public listings
+        (they relist people), otherwise after the broker's ``recheck_days``."""
+        if self.settings.verify_listings and verifiable(broker):
+            return now + dt.timedelta(days=self.settings.verify_after_days)
+        return now + dt.timedelta(days=broker.recheck_days)
 
     async def email_budget(self, owner_id: uuid.UUID) -> int:
         """Emails this owner may still send in the current 24 hours (dry runs don't count)."""
@@ -483,6 +504,13 @@ class RemovalService:
             message_id=mail.message_id or None,
         )
         camp = req.campaign
+        self._notice(
+            camp.owner_id,
+            "removal.reply",
+            f"{broker.name} answered your removal request",
+            f"Subject: {mail.subject}\nWhat it looks like: {kind.value.replace('_', ' ')}",
+            f"/removal/campaigns/{camp.id}",
+        )
         if kind is ReplyKind.confirm_link:
             links = extract_links(mail, broker.owns_url)
             if links and self.settings.auto_confirm_links and not self.settings.dry_run:
@@ -503,7 +531,7 @@ class RemovalService:
             )
         elif kind is ReplyKind.completed:
             req.next_followup_at = None
-            req.recheck_at = self.now() + dt.timedelta(days=broker.recheck_days)
+            req.recheck_at = self.recheck_after(broker, self.now())
             self._close_tasks(req, TaskKind.confirm_link, TaskKind.review_reply)
             await self._set(req, RequestStatus.completed, "broker confirmed removal")
         elif kind is ReplyKind.no_record:
@@ -708,20 +736,92 @@ class RemovalService:
             },
         )
 
-    async def requeue_rechecks(self) -> int:
-        """Completed removals are re-sent after ``recheck_days``: listings come back."""
-        q = select(RemovalRequest).where(
-            RemovalRequest.status == RequestStatus.completed,
-            RemovalRequest.recheck_at <= self.now(),
+    async def requeue_rechecks(self, checker: ListingChecker | None = None) -> int:
+        """Look again at completed removals whose ``recheck_at`` has come.
+
+        With a ``checker``, brokers with public listings are checked first: a listing that
+        is back reopens the request (new reference, sent again) and alerts the owner; one
+        that is still gone is checked again later; one that can't be checked becomes a
+        to-do. Other brokers, or every broker without a checker, are simply asked again.
+        Returns how many requests were reopened."""
+        now = self.now()
+        q = (
+            select(RemovalRequest)
+            .where(
+                RemovalRequest.status == RequestStatus.completed,
+                RemovalRequest.recheck_at <= now,
+            )
+            .order_by(RemovalRequest.recheck_at)
+            .options(selectinload(RemovalRequest.campaign), selectinload(RemovalRequest.tasks))
         )
-        n = 0
+        n = checked = 0
         for req in (await self.s.execute(q)).scalars().all():
-            req.ref, req.status, req.followup_count = new_ref(), RequestStatus.pending, 0
-            req.recheck_at = req.next_followup_at = req.deadline_at = None
+            try:
+                broker = self.catalog.get(req.broker_id)
+            except KeyError:
+                broker = None
+            if checker is not None and broker is not None and self.settings.verify_listings:
+                profile = self.profile_of(req.campaign)
+                if verifiable(broker, profile):
+                    if checked >= self.settings.max_verifications_per_run:
+                        continue  # the rest stay due for the next run
+                    checked += 1
+                    if await self._verify(req, broker, profile, checker, now):
+                        n += 1
+                    await self.s.commit()
+                    continue
+            self._reopen(req)
             await self._event(req, "recheck_queued", {})
             n += 1
         await self.s.commit()
         return n
+
+    def _reopen(self, req: RemovalRequest) -> None:
+        req.ref, req.status, req.followup_count = new_ref(), RequestStatus.pending, 0
+        req.recheck_at = req.next_followup_at = req.deadline_at = None
+
+    async def _verify(
+        self, req, broker: Broker, profile: SubjectProfile, checker: ListingChecker, now
+    ) -> bool:
+        try:
+            result = await checker(broker, profile)
+        except Exception as e:  # noqa: BLE001  (a broken check must not stop the others)
+            log.warning("removal: listing check for %s failed: %s", broker.id, e)
+            result = ListingCheck(Verdict.unknown, None, f"{type(e).__name__}: {e}")
+        await self._event(
+            req,
+            "listing_check",
+            {"verdict": result.verdict, "evidence": result.evidence, "detail": result.detail},
+        )
+        camp = req.campaign
+        if result.verdict is Verdict.present:
+            self._reopen(req)
+            await self._event(req, "listing_returned", {"url": result.evidence})
+            req.status_reason = "listing came back: sending the request again"
+            self._notice(
+                camp.owner_id,
+                "removal.listing_back",
+                f"Your listing is back on {broker.name}",
+                f"It was removed earlier, but {result.detail}"
+                + (f": {result.evidence}" if result.evidence else "")
+                + ". A new removal request goes out automatically.",
+                f"/removal/campaigns/{camp.id}",
+            )
+            return True
+        req.recheck_at = now + dt.timedelta(days=self.settings.verify_after_days)
+        if result.verdict is Verdict.unknown:
+            await self._task(
+                req,
+                camp,
+                TaskKind.other,
+                f"Check that your listing on {broker.name} is still gone",
+                f"It was removed earlier, but an automatic check couldn't tell ({result.detail}). "
+                "Search for yourself on the site. If it's gone, choose 'It's removed'. If it's "
+                "back, submit the opt-out again and choose 'I did it, keep tracking'.",
+                str(broker.search_url or broker.url),
+                {"recheck": True},
+            )
+        return False
 
     # ------------------------------------------------------------- tasks
     async def complete_task(self, task: ManualTask, outcome: str) -> None:
@@ -738,7 +838,7 @@ class RemovalService:
         if outcome == "completed":
             broker = self.catalog.get(req.broker_id)
             req.next_followup_at = None
-            req.recheck_at = now + dt.timedelta(days=broker.recheck_days)
+            req.recheck_at = self.recheck_after(broker, now)
             await self._set(req, RequestStatus.completed, "marked done by user")
         elif outcome == "submitted":
             if req.sent_at is None:
@@ -781,6 +881,7 @@ class RemovalService:
         )
         req.tasks.append(t)
         self.s.add(t)
+        self._notice(camp.owner_id, "removal.task", title, instructions, "/removal/")
         return t
 
     def _close_tasks(self, req: RemovalRequest, *kinds: TaskKind) -> None:
