@@ -28,6 +28,10 @@
     <div class="stat"><div class="label">{{ level | capitalize }} severity</div><div class="value">{{ findings | selectattr("severity", "equalto", level) | list | length }}</div></div>
     {% endfor %}
   </div>
+  {% if job.scanner == "metadata" %}
+  <div class="callout{{ ' ok' if not findings }}"><span>{% if findings %}<strong>{{ findings | length }} metadata item(s)</strong> found. Download a copy of the file with all of them removed before you share it.{% else %}No sensitive metadata found. You can still download a copy with all metadata removed.{% endif %}</span>
+    <a class="button{{ ' primary' if findings }}" href="/scans/{{ job.id }}/cleaned">Download cleaned copy</a></div>
+  {% endif %}
   {% set removable = findings | selectattr("category", "in", ["people.listing", "account", "breach"]) | list %}
   {% if removable %}
   <div class="callout"><span><strong>{{ removable | length }} finding(s)</strong> can be turned into removal requests.</span>
