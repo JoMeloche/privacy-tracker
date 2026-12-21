@@ -159,6 +159,40 @@ async def test_reply_matched_by_ref_completes(session, settings, catalog, clock,
     assert r.recheck_at is not None
 
 
+async def test_no_record_reply_closes_the_request_without_a_to_do(
+    session, settings, catalog, clock, user, profile
+):
+    svc, camp = await sent_campaign(session, settings, catalog, clock, user, profile, ["spyfly"])
+    r = (await reqs(session, camp.id))["spyfly"]
+    reply = IncomingEmail(
+        message_id="<n1@spyfly.com>",
+        from_addr="privacy@spyfly.com",
+        subject=f"Re: request [Ref {r.ref}]",
+        text="We were unable to locate any records matching the information you provided.",
+    )
+    assert await svc.ingest([reply]) == 1
+    camp = await svc.load_campaign(camp.id)
+    r = camp.requests[0]
+    assert r.status is RequestStatus.no_record and r.next_followup_at is None
+    assert not [t for t in r.tasks if t.status is TaskStatus.open]
+
+
+async def test_refusal_still_becomes_a_to_do(session, settings, catalog, clock, user, profile):
+    svc, camp = await sent_campaign(session, settings, catalog, clock, user, profile, ["spyfly"])
+    r = (await reqs(session, camp.id))["spyfly"]
+    reply = IncomingEmail(
+        message_id="<n2@spyfly.com>",
+        from_addr="privacy@spyfly.com",
+        subject=f"Re: request [Ref {r.ref}]",
+        text="Your request has been denied.",
+    )
+    await svc.ingest([reply])
+    camp = await svc.load_campaign(camp.id)
+    r = camp.requests[0]
+    assert r.status is RequestStatus.rejected
+    assert [t.kind for t in r.tasks] == [TaskKind.review_reply]
+
+
 async def test_form_confirmation_matched_by_domain_and_link_opened(
     session, settings, catalog, clock, user, profile
 ):

@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from pts.removal import fdb
-from pts.removal.catalog import Catalog, builtin_catalog, fdb_catalog
+from pts.removal.catalog import builtin_catalog, fdb_catalog, with_fdb
 from pts.removal.cli import update_brokers
 from pts.removal.models import ManualTask, RemovalRequest, RequestStatus, TaskKind
 from pts.removal.profile import Address
@@ -19,8 +19,7 @@ from .conftest import FakeForms, FakeMailer
 
 @pytest.fixture(scope="module")
 def full_catalog():
-    cur = builtin_catalog()
-    return Catalog(brokers=cur.brokers + fdb_catalog(cur).brokers)
+    return with_fdb(builtin_catalog())
 
 
 def make(session, settings, catalog, clock, mailer=None, **over):
@@ -57,6 +56,36 @@ def test_groups_follow_where_the_person_lives(full_catalog):
     assert any("eu" in b.places for b in eu) and not any(b.places == ["uk"] for b in eu)
     assert full_catalog.in_group("platforms", "eu")
     assert full_catalog.in_group("telecom", "california")
+
+
+def test_curated_brokers_get_the_registered_privacy_email_as_a_last_route(full_catalog):
+    spokeo = full_catalog.get("spokeo")
+    assert [m.type.value for m in spokeo.methods] == ["web_form", "email"]
+    assert spokeo.methods[-1].email == "customercare@spokeo.com"
+    assert spokeo.methods[-1].required_fields == ["full_name", "email"]
+    # An address the curated entry already uses isn't added twice.
+    intelius = full_catalog.get("intelius")
+    assert [m.email for m in intelius.methods].count("support@mailer.intelius.com") == 1
+    assert len(full_catalog.get("pimeyes").methods) == 1  # no registered email: unchanged
+
+
+async def test_email_instead_of_a_to_do_when_a_form_needs_a_person(
+    session, settings, full_catalog, clock, user, profile
+):
+    p = profile.model_copy(update={"profile_urls": {}})  # no listing URL for Spokeo's form
+    mailer = FakeMailer()
+    svc = make(session, settings, full_catalog, clock, mailer)
+    camp = await svc.create_campaign(user.id, "Me", p, ["spokeo", "whitepages", "pimeyes"])
+    await session.commit()
+    await svc.run_campaign(camp.id)
+    camp = await svc.load_campaign(camp.id)
+    by = {r.broker_id: r for r in camp.requests}
+    assert by["spokeo"].status is RequestStatus.sent
+    assert by["spokeo"].to_address == "customercare@spokeo.com"
+    assert by["whitepages"].status is RequestStatus.sent  # manual-only broker, emailed instead
+    assert by["pimeyes"].status is RequestStatus.manual  # nothing to email: still a to-do
+    assert sorted(m.to for m in mailer.sent) == ["customercare@spokeo.com", "legal@whitepages.com"]
+    assert not by["spokeo"].tasks and not by["whitepages"].tasks
 
 
 def test_default_campaign_skips_apps_and_phone_companies(

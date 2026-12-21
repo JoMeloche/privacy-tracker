@@ -506,18 +506,23 @@ class RemovalService:
             req.recheck_at = self.now() + dt.timedelta(days=broker.recheck_days)
             self._close_tasks(req, TaskKind.confirm_link, TaskKind.review_reply)
             await self._set(req, RequestStatus.completed, "broker confirmed removal")
+        elif kind is ReplyKind.no_record:
+            # Nothing to remove, so no to-do: any open step for this broker is moot too.
+            req.next_followup_at = None
+            self._close_tasks(req, *TaskKind)
+            await self._set(req, RequestStatus.no_record, "broker holds no data about you")
         elif kind is ReplyKind.rejected:
             req.next_followup_at = None
             await self._task(
                 req,
                 camp,
                 TaskKind.review_reply,
-                f"{broker.name} declined or found no record",
+                f"{broker.name} declined your request",
                 "Check the reply. If you believe they hold your data, reply with your listing URL.",
                 None,
                 {"email_subject": mail.subject},
             )
-            await self._set(req, RequestStatus.rejected, "broker declined or found no record")
+            await self._set(req, RequestStatus.rejected, "broker declined the request")
         elif kind is ReplyKind.needs_info:
             await self._task(
                 req,

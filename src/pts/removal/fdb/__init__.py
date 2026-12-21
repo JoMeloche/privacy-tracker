@@ -219,6 +219,19 @@ def upstream_brokers(data: dict[str, Any], skip_domains: set[str]) -> list:
     return out
 
 
+def privacy_emails(data: dict[str, Any]) -> dict[str, str]:
+    """Privacy email of each upstream company, by its website's domain."""
+    from urllib.parse import urlsplit
+
+    out: dict[str, str] = {}
+    for e in data["brokers"].values():
+        website, email = _url(e.get("website")), (e.get("email") or "").strip()
+        if website and "@" in email:
+            host = (urlsplit(website).hostname or "").lower().removeprefix("www.")
+            out.setdefault(host, email)
+    return out
+
+
 @lru_cache
 def learned_phrases() -> list[tuple[str, str]]:
     """(phrase, kind) pairs from upstream's learned.json."""

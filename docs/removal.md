@@ -8,9 +8,11 @@
 2. **Routing.** Each broker in the catalog lists its removal methods in order. The engine takes the first one it can automate:
    * **Email**: a legal request under the privacy law of the place you live (your first address), for 55+ places: GDPR, UK GDPR, CCPA and 18 other US state laws, PIPEDA, Quebec Law 25, LGPD, and more. Elsewhere it is a request under the company's own privacy policy. It only includes the fields that broker needs, and it is sent from your own mailbox over SMTP. Apps and phone companies get a limited request that keeps your account and service.
    * **Web form**: a headless Chromium fills the opt-out form, ticks required "I am this person" boxes, submits it, and keeps screenshots as evidence.
-   * Anything with a **captcha, ID upload, phone call, bot wall, unknown required field or multi-step search** becomes a **manual task** with the link and the values to paste in.
+   * **Registered privacy email, as a last resort**: when a curated broker's own routes can't be automated (captcha, phone call, missing listing URL, failed form), the privacy email the company filed with the California, Oregon or Texas registry (from f\*ck_data_brokers) gets a legal request instead. It only needs your name and email.
+   * Anything left with a **captcha, ID upload, phone call, bot wall, unknown required field or multi-step search** and no email becomes a **manual task** with the link and the values to paste in.
    * If the profile lacks a required field (often the listing URL), you get a **missing-info task**. Updating the profile retries the request.
-3. **Replies.** Every 15 minutes the IMAP inbox is read (read-only). Replies are matched by the `[Ref PTS-…]` tag in the subject, by `In-Reply-To`, or by the sender's domain. Each reply is classified as confirm-link, completed, rejected, needs-info, use-form, acknowledged, bounced or unknown, using our rules plus the reply phrases collected by f\*ck_data_brokers.
+3. **Replies.** Every 15 minutes the IMAP inbox is read (read-only). Replies are matched by the `[Ref PTS-…]` tag in the subject, by `In-Reply-To`, or by the sender's domain. Each reply is classified as confirm-link, completed, no-record, rejected, needs-info, use-form, acknowledged, bounced or unknown, using our rules plus the reply phrases collected by f\*ck_data_brokers.
+   * "We hold no data about you" (**no-record**) closes the request with nothing for you to do. A refusal still becomes a task.
    * A bounce, or a company that only takes its own web form, becomes a task with a link to that company's privacy page.
    * Confirmation links are opened automatically, but **only on the broker's own domains** (`PTS_REMOVAL_AUTO_CONFIRM_LINKS`).
    * Requests for ID or more information become tasks. You decide what to share.
@@ -101,7 +103,7 @@ Opt-out pages change often. Entries carry `last_verified`. When a form stops wor
 
 ## Pages and API
 
-Pages: `/removal/` (to-do list of manual tasks and campaigns), `/removal/new`, `/removal/campaigns/{id}`.
+Pages: `/removal/` (to-do list of manual tasks, grouped by kind with a "do all" button per group, and campaigns), `/removal/new`, `/removal/campaigns/{id}`.
 
 JSON API, under `/removal/api`:
 

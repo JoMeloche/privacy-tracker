@@ -27,7 +27,8 @@ class RequestStatus(StrEnum):
     sent = "sent"  # email sent or form submitted; waiting for the broker
     awaiting_confirmation = "awaiting_confirmation"  # broker asked us to confirm/verify
     completed = "completed"  # broker confirmed removal
-    rejected = "rejected"  # broker refused or said it has no data
+    rejected = "rejected"  # broker refused
+    no_record = "no_record"  # broker holds nothing about the person: nothing to remove
     manual = "manual"  # handed to the user as a manual task
     dry_run = "dry_run"  # rendered/filled but nothing was sent
     failed = "failed"

@@ -23,7 +23,8 @@ URL_RE = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
 class ReplyKind(StrEnum):
     confirm_link = "confirm_link"  # click a link to confirm the request
     completed = "completed"  # broker says data was removed
-    rejected = "rejected"  # refused, or no record found
+    rejected = "rejected"  # refused
+    no_record = "no_record"  # the company holds nothing about the person
     needs_info = "needs_info"  # asks for ID, more details, a form, a call
     acknowledged = "acknowledged"  # automatic receipt / ticket opened
     use_form = "use_form"  # broker won't act on email; asks for its web form
@@ -47,12 +48,22 @@ _RULES: list[tuple[ReplyKind, re.Pattern[str]]] = [
         ),
     ),
     (
+        ReplyKind.no_record,
+        _any(
+            r"(unable|could not|couldn.t|cannot|can.t) (to )?(locate|find|identify) (any )?"
+            r"(records?|data|information|account|profile|match)",
+            r"no (matching )?(records?|data|information|account|profile)s? (was |were )?"
+            r"(found|located|associated|matching|on file)",
+            r"do(es)? not (have|hold|maintain|possess|store) any (personal )?"
+            r"(data|information|records)",
+            r"(have|hold|found) no (personal )?(data|information|records?) (about|on|for|matching)",
+            r"we are not (a|the) (data )?(controller|broker)",
+        ),
+    ),
+    (
         ReplyKind.rejected,
         _any(
             r"(unable|could not|couldn.t|cannot|can.t) (to )?(locate|find|identify)",
-            r"no (records?|data|information) (was |were )?(found|located|associated)",
-            r"do(es)? not (have|hold|maintain|possess) any (personal )?(data|information|records)",
-            r"we are not (a|the) (data )?(controller|broker)",
             r"(request|it) (has been|is) (denied|declined|rejected)",
             r"unable to (verify|process) your request",
         ),
@@ -93,6 +104,7 @@ _RULES: list[tuple[ReplyKind, re.Pattern[str]]] = [
         ),
     ),
 ]
+_NEEDS_INFO = dict(_RULES)[ReplyKind.needs_info]
 _LINK_HINT = re.compile(
     r"confirm|verif|optout|opt-out|removal|validate|token|activate|unsubscribe", re.I
 )
@@ -168,7 +180,7 @@ _LEARNED_KINDS = {
     "received": ReplyKind.acknowledged,
     "use_form": ReplyKind.use_form,
     "refused": ReplyKind.rejected,
-    "no_record": ReplyKind.rejected,
+    "no_record": ReplyKind.no_record,
     "done": ReplyKind.completed,
 }
 _BOUNCE_FROM = re.compile(r"^(mailer-daemon|postmaster|mail-daemon|bounces?)@", re.I)
@@ -211,6 +223,9 @@ def classify(mail: IncomingEmail) -> ReplyKind:
         if pat.search(text):
             if kind is ReplyKind.confirm_link and not URL_RE.search(mail.text):
                 continue
+            if kind is ReplyKind.no_record and _NEEDS_INFO.search(text):
+                # "We couldn't find you, please send your address": not a final answer.
+                return ReplyKind.needs_info
             return kind
     return ReplyKind.unknown
 

@@ -257,6 +257,35 @@ def fdb_catalog(curated: Catalog, path: str | Path | None = None) -> Catalog:
     return Catalog(brokers=fdb.upstream_brokers(fdb.load_raw(path), domains))
 
 
+def with_fdb(curated: Catalog, path: str | Path | None = None) -> Catalog:
+    """Curated entries plus the f*ck_data_brokers.py companies. Curated entries get the
+    company's registered privacy email as a last automatic route (``with_fallback_email``)."""
+    from . import fdb
+
+    emails = fdb.privacy_emails(fdb.load_raw(path))
+    own = [with_fallback_email(b, emails) for b in curated.brokers]
+    return Catalog(brokers=own + fdb_catalog(curated, path).brokers)
+
+
+def with_fallback_email(broker: Broker, emails: dict[str, str]) -> Broker:
+    """Add the company's privacy email (from the registries) as a last automatic route.
+
+    A legal deletion request by email needs only a name and an email address, so a broker
+    whose form wants a listing URL, a captcha or a phone call gets an email instead of a
+    to-do for the person. Brokers that already list that address are left as they are."""
+    email = next((emails[d] for d in broker.domains if d in emails), None)
+    known = {(m.email or "").lower() for m in broker.methods}
+    if not email or email.lower() in known:
+        return broker
+    fallback = RemovalMethod(
+        type=MethodType.email,
+        email=email,
+        laws=list(Law),
+        required_fields=[Field_.full_name, Field_.email],
+    )
+    return broker.model_copy(update={"methods": [*broker.methods, fallback]})
+
+
 @lru_cache
 def get_catalog() -> Catalog:
     from .config import get_settings
@@ -266,13 +295,13 @@ def get_catalog() -> Catalog:
     if settings.include_fdb_brokers:
         path = settings.fdb_brokers_file if Path(settings.fdb_brokers_file).is_file() else None
         try:
-            cat = Catalog(brokers=cat.brokers + fdb_catalog(cat, path).brokers)
+            cat = with_fdb(cat, path)
         except (OSError, ValueError) as e:  # a bad downloaded copy must not break the app
             import logging
 
             logging.getLogger(__name__).warning("f*ck_data_brokers list not loaded: %s", e)
             if path:
-                cat = Catalog(brokers=cat.brokers + fdb_catalog(cat).brokers)
+                cat = with_fdb(cat)
     extra = settings.extra_catalog
     if extra:
         cat = cat.merged(load_catalog_file(extra))

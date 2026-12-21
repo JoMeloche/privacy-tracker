@@ -42,7 +42,7 @@ def test_removal_pages_dry_run(make_client, run_jobs_inline, monkeypatch, tmp_pa
             "city": "Austin",
             "state": "tx",
             "listing_urls": "https://www.spokeo.com/Jane-Doe/p1\nhttps://unknown.example/x",
-            "brokers": ["intelius", "whitepages"],
+            "brokers": ["intelius", "pimeyes", "facecheck"],
         },
         follow_redirects=False,
     )
@@ -53,7 +53,8 @@ def test_removal_pages_dry_run(make_client, run_jobs_inline, monkeypatch, tmp_pa
     assert "1 listing URL(s) didn" in detail.text
 
     index = client.get("/removal/")
-    assert "Finish the opt-out on Whitepages" in index.text
+    assert "Opt-outs to finish by hand" in index.text
+    assert index.text.count("Finish the opt-out on") == 2  # PimEyes and FaceCheck.ID
     task_id = re.search(r'action="/removal/tasks/([0-9a-f-]+)"', index.text).group(1)
     done = client.post(
         f"/removal/tasks/{task_id}",
@@ -61,10 +62,26 @@ def test_removal_pages_dry_run(make_client, run_jobs_inline, monkeypatch, tmp_pa
         follow_redirects=False,
     )
     assert done.status_code == 303
-    assert "Finish the opt-out on Whitepages" not in client.get("/removal/").text
+    index = client.get("/removal/")
+    assert index.text.count("Finish the opt-out on") == 1
+
+    # "Do all" closes the rest of a group at once; a group can't be bulk-closed differently.
+    bad = client.post(
+        "/removal/tasks/bulk",
+        data={"csrf": csrf_from(index.text), "group": "optouts", "outcome": "completed"},
+        follow_redirects=False,
+    )
+    assert bad.status_code == 400
+    bulk = client.post(
+        "/removal/tasks/bulk",
+        data={"csrf": csrf_from(index.text), "group": "optouts", "outcome": "submitted"},
+        follow_redirects=False,
+    )
+    assert bulk.status_code == 303
+    assert "Nothing to do by hand right now" in client.get("/removal/").text
 
     api = client.get("/removal/api/campaigns").json()
-    assert api[0]["counts"] == {"completed": 1, "dry_run": 1}
+    assert api[0]["counts"] == {"completed": 1, "dry_run": 1, "sent": 1}
 
     audit = client.get("/admin/audit").text
     assert "removal.email_dry_run" in audit
