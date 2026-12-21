@@ -82,7 +82,7 @@ def test_new_scan_page_offers_everything_first(make_client):
     login(client)
     page = client.get("/scans/new").text
     assert page.index('value="everything"') < page.index('value="username"')
-    assert 'id="mixed-input"' in page
+    assert page.count('name="target"') == 1  # one box for every scan type
     kinds = {s["name"]: s["target_kind"] for s in client.get("/api/scanners").json()}
     assert kinds["email"] == "email" and kinds["everything"] == "mixed"
 

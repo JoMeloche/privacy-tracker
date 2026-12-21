@@ -1,6 +1,6 @@
 [project]
 name = "privacy-trace-scanner"
-version = "0.0.5"
+version = "0.0.6"
 description = "Unified privacy and OSINT scanner with automated data removal"
 readme = "README.md"
 requires-python = ">=3.12"

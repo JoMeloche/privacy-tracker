@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Quick guide · Privacy Trace Scanner{% endblock %}
+{% block content %}
+<div class="guide">
+<div class="page-head">
+  <div><h1>Quick guide</h1><p class="muted">How to find what's public about you, and get it removed. Takes about 3 minutes to read.</p></div>
+  <a class="button primary" href="/scans/new">Start a scan</a>
+</div>
+
+<div class="steps">
+  <div class="card step"><span class="num">1</span><h3>Scan</h3><p>Enter your emails, usernames, name, address or phone. One scan checks them all.</p></div>
+  <div class="card step"><span class="num">2</span><h3>Review</h3><p>See accounts, breaches and people-search listings, sorted by severity.</p></div>
+  <div class="card step"><span class="num">3</span><h3>Remove</h3><p>Turn findings into removal requests sent from your own email, and track replies.</p></div>
+</div>
+
+<nav class="toc">
+  <a class="button small" href="#scan">Running a scan</a>
+  <a class="button small" href="#results">Reading results</a>
+  <a class="button small" href="#removal">Data removal</a>
+  {% if user.is_admin %}<a class="button small" href="#settings">Settings and API keys</a>{% endif %}
+  <a class="button small" href="#types">Scan types</a>
+  <a class="button small" href="#tips">Tips</a>
+</nav>
+
+<h2 id="scan">1. Running a scan</h2>
+<div class="card">
+  <ol>
+    <li>Open <a href="/scans/new">New scan</a>.</li>
+    <li>Keep <strong>Scan everything</strong> selected unless you want one specific check.</li>
+    <li>In <strong>What should we look for?</strong>, put one item per line, for example:
+      <pre><code>jo@example.com
+jomeloche
+Jo Meloche
+123 Main St, Montreal QC
++1 514 555 0199</code></pre>
+      Each line is recognised and sent to the right checks. Add old emails and usernames too: they're often what leaks.</li>
+    <li>Say why you're scanning (for example "Auditing my own footprint"). It goes in the audit log.</li>
+    <li>Press <strong>Start scan</strong>. The page refreshes by itself. Most scans finish within a few minutes.</li>
+  </ol>
+</div>
+
+<h2 id="results">2. Reading results</h2>
+<div class="card">
+  <p>Each row is one thing we found. The severity tells you what to look at first:</p>
+  <ul>
+    <li><span class="sev high">high</span> A breach that exposed a password, a people-search listing with your address or phone, or a photo with GPS location. Act on these first.</li>
+    <li><span class="sev medium">medium</span> A breach without passwords, or other personal details that are public, such as a listing with your name and city.</li>
+    <li><span class="sev low">low</span> An account under your username. Check it's yours, and delete it if you don't use it.</li>
+    <li><span class="sev">info</span> Context, such as a public code commit with your email.</li>
+  </ul>
+  <p>Accounts found from your <em>full name</em> are guesses and may belong to someone else. Download the results as HTML, CSV or JSON with the buttons above the table. The JSON file also lists any sites that couldn't be checked.</p>
+</div>
+
+<h2 id="removal">3. Getting your data removed</h2>
+<div class="card">
+  <ol>
+    <li>First, in <a href="/removal/settings">Data removal, Email settings</a>, add the email account requests should come from. Use an <strong>app password</strong> for Gmail, Outlook, iCloud or Yahoo. Adding IMAP lets the app read replies for you.</li>
+    <li>On a finished scan, press <strong>Request removal</strong>. The form is filled in from the scan: brokers that list you, accounts to review, and breached services.</li>
+    <li>Check the list, confirm you are the person scanned (or allowed to act for them), and start. Nothing is sent before that.</li>
+    <li>Requests are sent under the privacy law where you live (GDPR, CCPA, PIPEDA, Quebec Law 25 and more). Replies are read, confirmation links are opened, and follow-ups are sent when deadlines pass.</li>
+    <li>Some sites need a captcha, ID or phone call. Those appear in your <a href="/removal/">to-do list</a> with the link and what to paste.</li>
+  </ol>
+  <p class="muted small-text">If the Data removal page says "dry-run mode", requests are prepared but not sent until an admin turns real sending on.</p>
+</div>
+
+{% if user.is_admin %}
+<h2 id="settings">4. Settings and API keys</h2>
+<div class="card">
+  <p>Scans work without any keys. Keys add sources. Add them in <a href="/settings">Settings</a>; each one has a <em>How to get it</em> link with the steps.</p>
+  <ul>
+    <li><strong>Reddit client ID and secret</strong> (free): needed to check Reddit usernames.</li>
+    <li><strong>Have I Been Pwned</strong> (paid): a second breach source for emails.</li>
+    <li><strong>GitHub token</strong> (free): avoids GitHub rate limits.</li>
+    <li><strong>Brave Search</strong> (free plan): a backup search for name, address and phone checks.</li>
+  </ul>
+  <p>On the <em>Scanning</em> tab, lower <strong>Sites checked at once</strong> if many sites can't be checked, and raise the <strong>timeout</strong> on slow connections.</p>
+</div>
+{% endif %}
+
+<h2 id="types">{{ 5 if user.is_admin else 4 }}. Scan types</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Scan</th><th>Enter</th><th>What it does</th></tr></thead>
+  <tbody>
+  {% set enter = {"mixed": "Several items, one per line", "username": "One username", "email": "One email address", "domain": "One domain", "file": "A file upload"} %}
+  {% for s in scanners %}
+    <tr><td><strong>{{ s.title }}</strong></td><td>{{ enter.get(s.target_kind, s.target_kind) }}</td><td>{{ s.description }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2 id="tips">{{ 6 if user.is_admin else 5 }}. Tips</h2>
+<div class="card">
+  <ul>
+    <li>Re-scan every few months. Listings often come back, and the app re-sends removal requests after 90 days.</li>
+    <li>Check photos with <strong>File metadata</strong> before posting them: phones often save your GPS location.</li>
+    <li>If a breach shows up, change that password everywhere you reused it, and turn on two-factor sign-in.</li>
+    <li>Only scan yourself, or people and assets you are allowed to investigate. Every scan is logged with its reason.</li>
+  </ul>
+</div>
+</div>
+{% endblock %}

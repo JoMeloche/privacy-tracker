@@ -92,9 +92,10 @@ async def dashboard(
 
 @router.get("/scans/new", response_class=HTMLResponse)
 async def new_scan(request: Request, user: User = Depends(current_user)):
-    # "Scan everything" first, the pipeline test scanner last
-    order = {"everything": 0, "echo": 2}
-    scanners = sorted(SCANNERS.values(), key=lambda s: order.get(s.name, 1))
+    # "Scan everything" first; the pipeline test scanner stays API-only
+    scanners = sorted(
+        (s for s in SCANNERS.values() if s.name != "echo"), key=lambda s: s.name != "everything"
+    )
     return render(request, "new_scan.html", user=user, scanners=scanners)
 
 
@@ -114,6 +115,15 @@ async def submit_scan(
             raise HTTPException(400, "Choose a file to scan")
         options["original_filename"] = file.filename
         target = str(await save_upload(file))
+    elif scanner in SCANNERS and SCANNERS[scanner].target_kind != "mixed":
+        lines = [x.strip() for x in target.splitlines() if x.strip()]
+        if len(lines) > 1:
+            raise HTTPException(
+                400,
+                f"{SCANNERS[scanner].title} checks one value at a time. "
+                "Use Scan everything to check several at once.",
+            )
+        target = lines[0] if lines else ""
     job = await create_scan_job(
         session,
         user,
@@ -271,3 +281,10 @@ async def save_settings(
             detail={"changed": changed},
         )
     return RedirectResponse(f"/settings?saved={1 if changed else 0}", status_code=303)
+
+
+@router.get("/guide", response_class=HTMLResponse)
+async def guide(request: Request, user: User = Depends(current_user)):
+    scanners = [s for s in SCANNERS.values() if s.name != "echo"]
+    scanners.sort(key=lambda s: s.name != "everything")
+    return render(request, "guide.html", user=user, scanners=scanners)

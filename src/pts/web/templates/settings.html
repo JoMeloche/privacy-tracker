@@ -4,6 +4,11 @@
 <div class="page-head">
   <div><h1>Settings</h1><p class="muted">API keys and scan options for everyone on this install. Saved values override the <code>PTS_*</code> environment.</p></div>
 </div>
+<div class="callout" style="display:block">
+  <strong>How this page works.</strong> Everything here is optional: scans work without any key, with fewer sources.
+  Paste a key and press <em>Save settings</em>; new scans use it right away. Blank key boxes keep what is saved.
+  Badges show where each value comes from: <span class="badge ok">Saved here</span>, <span class="badge info">From PTS_…</span> (environment variable) or <span class="badge">Not set</span>.
+</div>
 {% if flash %}<p class="callout {{ 'error' if flash.kind == 'error' else 'ok' }}">{{ flash.text }}</p>{% endif %}
 
 <nav class="tabs" role="tablist">
@@ -23,7 +28,11 @@
       {% elif f.kind == "secret" %}<span class="badge">Not set</span>
       {% else %}<span class="badge">Default</span>{% endif %}
     </h3>
-    <p>{{ f.help }}{% if f.link %} <a href="{{ f.link }}" target="_blank" rel="noopener noreferrer">Get one</a>{% endif %}</p>
+    <p>{{ f.help }}{% if f.link %} <a href="{{ f.link }}" target="_blank" rel="noopener noreferrer">Open site</a>{% endif %}</p>
+    {% if f.steps %}
+    <details class="help"><summary>{{ "How to get it" if f.kind == "secret" else "When to change it" }}</summary>
+      <ol>{% for step in f.steps %}<li>{{ step }}</li>{% endfor %}</ol></details>
+    {% endif %}
   </div>
   <div class="control">
     {% if f.kind == "secret" %}

@@ -1,40 +1,102 @@
 {% extends "base.html" %}
 {% block title %}New scan · Privacy Trace Scanner{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>New scan</h1><p class="muted">Pick what to look for. Results show up as soon as the scan finishes.</p></div></div>
-<section class="card" style="max-width:760px">
+{% set kinds = {
+  "mixed": {
+    "label": "What should we look for?",
+    "rows": 7,
+    "placeholder": "One per line, for example:\njo@example.com\njomeloche\nJo Meloche\n123 Main St, Montreal QC\n+1 514 555 0199\nexample.com",
+    "help": ["Put <strong>one item per line</strong>. Each line is recognised automatically and sent to the right checks.",
+             "You can mix emails, usernames, full names, home addresses, phone numbers and domains you own.",
+             "A full name also tries likely usernames, so those results may belong to someone else."],
+  },
+  "username": {
+    "label": "Username",
+    "rows": 1,
+    "placeholder": "jomeloche",
+    "help": ["Enter <strong>one username</strong>, with or without the @.",
+             "We check it on social, developer, creative and gaming sites. A match means the name is taken there, not that the account is yours."],
+  },
+  "email": {
+    "label": "Email address",
+    "rows": 1,
+    "placeholder": "jo@example.com",
+    "help": ["Enter <strong>one email address</strong>.",
+             "We look for data breaches, pastes, public profiles, PGP keys and code commits that mention it."],
+  },
+  "domain": {
+    "label": "Domain",
+    "rows": 1,
+    "placeholder": "example.com",
+    "help": ["Enter <strong>one domain</strong> you own or are allowed to audit, without https://.",
+             "We list subdomains from public certificate logs, DNS records and email addresses published for it."],
+  },
+  "file": {
+    "label": "File",
+    "help": ["Choose a photo, PDF or office file (up to " ~ settings.max_upload_mb ~ " MB).",
+             "We read hidden metadata such as GPS location, author name, device and software. Check files before you post them."],
+  },
+} %}
+<div class="page-head">
+  <div><h1>New scan</h1><p class="muted">Choose a scan, tell us what to look for, and say why. Not sure? Keep <strong>Scan everything</strong>, or read the <a href="/guide">quick guide</a>.</p></div>
+</div>
+<section class="card" style="max-width:820px">
   <form method="post" action="/scans" enctype="multipart/form-data" class="stack">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>Scanner
-      <select name="scanner" id="scanner">
-        {% for s in scanners %}<option value="{{ s.name }}" data-kind="{{ s.target_kind }}">{{ s.title }}</option>{% endfor %}
-      </select>
+
+    <fieldset>
+      <legend>1. Type of scan</legend>
+      <div class="choices">
+        {% for s in scanners %}
+        <label class="choice">
+          <input type="radio" name="scanner" value="{{ s.name }}" data-kind="{{ s.target_kind }}" {% if loop.first %}checked{% endif %}>
+          <strong>{{ s.title }}{% if s.name == "everything" %} <span class="badge ok">Recommended</span>{% endif %}</strong>
+          <span class="desc">{{ s.description }}</span>
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    {# One input, relabelled for the chosen scan. File scans use the upload box instead. #}
+    <label id="target-field"><span>2. <span id="target-label">{{ kinds.mixed.label }}</span></span>
+      <textarea name="target" id="target-input" rows="6" maxlength="1000" spellcheck="false"></textarea>
     </label>
-    <label id="target-field">Target (username, domain or email) <input name="target" id="target-input"></label>
-    <label id="mixed-field" hidden>What should we look for?
-      <textarea name="target" id="mixed-input" rows="6" maxlength="1000"
-        placeholder="One per line, for example:&#10;jo@example.com&#10;jo.work@example.org&#10;jomeloche&#10;Jo Meloche&#10;123 Main St, Montreal QC&#10;+1 514 555 0199&#10;example.com"></textarea>
-      <span class="muted">Emails, usernames, full names, home addresses, phone numbers and domains you own.
-        Each line is detected and sent to the right checks.</span>
+    <label id="file-field" hidden><span>2. File to check</span> <input type="file" name="file" id="file-input"></label>
+    <div class="field-help" id="target-help"></div>
+
+    <label>3. Why are you running this scan?
+      <textarea name="purpose" required rows="2" placeholder="e.g. Auditing my own online footprint"></textarea>
+      <span class="hint">Saved in the audit log with your name. Only scan yourself, or people and assets you are allowed to investigate.</span>
     </label>
-    <label id="file-field" hidden>File <input type="file" name="file"></label>
-    <label>Why are you running this scan? <textarea name="purpose" required rows="2"
-      placeholder="e.g. Auditing my own online footprint"></textarea></label>
-    <p class="muted">The reason is saved in the audit log with your name.</p>
-    <button class="button primary">Start scan</button>
+    <div><button class="button primary">Start scan</button></div>
   </form>
 </section>
 <script>
-  const sel = document.getElementById("scanner");
+  const KINDS = {{ kinds | tojson }};
+  const input = document.getElementById("target-input");
   function sync() {
-    const kind = sel.selectedOptions[0].dataset.kind;
-    document.getElementById("file-field").hidden = kind !== "file";
-    document.getElementById("target-field").hidden = kind === "file" || kind === "mixed";
-    document.getElementById("mixed-field").hidden = kind !== "mixed";
-    // only the visible box is submitted
-    document.getElementById("target-input").disabled = kind === "mixed";
-    document.getElementById("mixed-input").disabled = kind !== "mixed";
+    const picked = document.querySelector("input[name=scanner]:checked");
+    const kind = picked ? picked.dataset.kind : "mixed";
+    const k = KINDS[kind] || KINDS.mixed;
+    const isFile = kind === "file";
+    document.getElementById("target-field").hidden = isFile;
+    document.getElementById("file-field").hidden = !isFile;
+    input.disabled = isFile;  // only the visible box is sent
+    document.getElementById("file-input").disabled = !isFile;
+    if (!isFile) {
+      document.getElementById("target-label").textContent = k.label;
+      input.placeholder = k.placeholder;
+      input.rows = k.rows;
+      input.required = true;
+    }
+    document.getElementById("target-help").innerHTML = "<ul>" + k.help.map(h => "<li>" + h + "</li>").join("") + "</ul>";
   }
-  sel.addEventListener("change", sync); sync();
+  // single-value scans: Enter starts the scan instead of adding a line
+  input.addEventListener("keydown", e => {
+    const kind = document.querySelector("input[name=scanner]:checked").dataset.kind;
+    if (e.key === "Enter" && kind !== "mixed") { e.preventDefault(); input.form.requestSubmit(); }
+  });
+  document.querySelectorAll("input[name=scanner]").forEach(r => r.addEventListener("change", sync));
+  sync();
 </script>
 {% endblock %}
