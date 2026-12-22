@@ -85,4 +85,7 @@ def test_report_download_route(make_client, run_jobs_inline):
     assert csv_resp.status_code == 200 and csv_resp.headers["content-type"].startswith("text/csv")
     assert "attachment" in csv_resp.headers["content-disposition"] and ",jo," in csv_resp.text
     assert client.get(f"/scans/{job_id}/report.html").text.startswith("<!DOCTYPE html>")
-    assert client.get(f"/scans/{job_id}/report.pdf").status_code == 404
+    pdf = client.get(f"/scans/{job_id}/report.pdf")
+    assert pdf.status_code == 200 and pdf.headers["content-type"] == "application/pdf"
+    assert pdf.content.startswith(b"%PDF-")
+    assert client.get(f"/scans/{job_id}/report.docx").status_code == 404

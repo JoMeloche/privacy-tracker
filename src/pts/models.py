@@ -98,7 +98,11 @@ class AppSetting(Base):
 
 
 # Feature packages add their model modules here, e.g. "pts.removal.models".
-_FEATURE_MODEL_MODULES: list[str] = ["pts.removal.models", "pts.account.models"]
+_FEATURE_MODEL_MODULES: list[str] = [
+    "pts.removal.models",
+    "pts.account.models",
+    "pts.teams.models",
+]
 
 for _mod in _FEATURE_MODEL_MODULES:
     importlib.import_module(_mod)

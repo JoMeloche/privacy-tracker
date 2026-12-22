@@ -74,6 +74,12 @@ The **Data removal** page sends deletion requests to data brokers for you. It em
 
 Besides 29 hand-checked brokers, it can write to about 1,000 more companies (registered data brokers from California, Oregon and Texas, international brokers, apps and phone companies) and quotes the privacy law of where you live, for 55+ places. That company list, those laws and the letter wording come from [f\*ck_data_brokers.py](https://github.com/gary23w/f-ck_data_brokers) by gary23w.
 
+## Team workspaces and PDF reports
+
+**Team workspaces** let a company audit several people, such as its staff, and share the results. Create one under **Team workspaces**, add people with the emails and usernames to check (each one needs a recorded consent), and scan everyone in one click. Members are owners (manage members and settings), editors (add people and run scans) or viewers (read and download reports). Add members by the email they sign in with, before or after their first sign-in. Site admins can open every workspace. The workspace's purpose is stored with every scan in the audit log.
+
+Every workspace has one **audit report** for everyone in it, as PDF, HTML, CSV or JSON: a cover page, a summary per person sorted by exposure, then each person's findings. Single scans also download as PDF. See [docs/teams.md](docs/teams.md).
+
 ## Architecture
 
 ```
@@ -89,6 +95,8 @@ src/pts/
   web/              HTML pages, templates and static files
   api.py            JSON API under /api
   removal/          Automated data removal requests
+  teams/            Team workspaces: members, audited people, shared scans, audit reports
+  reports.py        JSON, CSV and HTML exporters (reports_pdf.py: PDF)
 ```
 
 Built-in scanners (username discovery, OSINT harvesting, file metadata) are described in [docs/scanners.md](docs/scanners.md).

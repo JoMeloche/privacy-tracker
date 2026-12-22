@@ -20,7 +20,11 @@ from pts.models import Role, User
 
 # Feature routers, as "pts.<feature>.<module>:<attribute>". Each is mounted at "/<feature>",
 # so "pts.removal.api:router" serves under /removal.
-FEATURE_ROUTERS: list[str] = ["pts.removal.api:router", "pts.account.routes:router"]
+FEATURE_ROUTERS: list[str] = [
+    "pts.removal.api:router",
+    "pts.account.routes:router",
+    "pts.teams.api:router",
+]
 
 
 async def bootstrap_admin() -> None:

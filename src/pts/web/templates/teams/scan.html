@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Scan · {{ ws.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="muted small-text"><a href="/teams/">Team workspaces</a> / <a href="/teams/{{ ws.id }}">{{ ws.name }}</a> / {{ job.scanner }}</p>
+    <h1>{{ subject.name if subject else ((job.options.get("original_filename") or job.target) | truncate(80)) }}</h1>
+    <p class="muted">Run by {{ (runner.display_name or runner.email) if runner else "a former user" }} on {{ job.created_at.strftime("%Y-%m-%d %H:%M") }} UTC · Purpose: {{ job.purpose }}</p>
+  </div>
+  <span class="status {{ job.status.value }}">{{ job.status.value }}</span>
+</div>
+{% if job.status.value in ("queued", "running") %}
+<div class="card empty"><p><span class="status running">scanning</span></p><p>This scan is still running. The page refreshes every 3 seconds.</p></div>
+<script>setTimeout(() => location.reload(), 3000);</script>
+{% elif job.error %}
+<p class="callout error">This scan stopped with an error: {{ job.error }}</p>
+{% elif job.result %}
+  {% set findings = job.result.findings | rejectattr("category", "equalto", "summary") | list %}
+  <div class="stats">
+    <div class="stat"><div class="label">Findings</div><div class="value">{{ findings | length }}</div></div>
+    {% for level in ["high", "medium", "low"] %}
+    <div class="stat"><div class="label">{{ level | capitalize }} severity</div><div class="value">{{ findings | selectattr("severity", "equalto", level) | list | length }}</div></div>
+    {% endfor %}
+  </div>
+  <div class="row" style="margin-bottom:.75rem">
+    <span class="muted small-text">Scanned for: {{ job.target.splitlines() | join(", ") | truncate(120) }}</span>
+    <span class="actions">{% for fmt in formats %}<a class="button small" href="/teams/{{ ws.id }}/scans/{{ job.id }}/report.{{ fmt }}">{{ fmt | upper }}</a>{% endfor %}</span>
+  </div>
+  {% set multi = job.scanner == "everything" %}
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Severity</th>{% if multi %}<th>Input</th>{% endif %}<th>Category</th><th>Finding</th><th>Value</th></tr></thead>
+    <tbody>
+    {% for f in findings %}
+      <tr>
+        <td><span class="sev {{ f.severity }}">{{ f.severity }}</span></td>
+        {% if multi %}<td>{{ f.raw.get("input", "") }}</td>{% endif %}
+        <td>{{ f.category }}</td>
+        <td>{{ f.title }}</td>
+        <td>{% if f.source_url and (f.source_url.startswith("https://") or f.source_url.startswith("http://")) %}<a href="{{ f.source_url }}" rel="noopener noreferrer" target="_blank">{{ f.value }}</a>{% else %}{{ f.value }}{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="{{ 5 if multi else 4 }}" class="muted">Nothing found.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+{% endif %}
+{% endblock %}
