@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Account · Privacy Trace Scanner{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Account</h1><p class="muted">Signed in as {{ user.email }}. Manage API tokens for scripts and the mobile app, and two-factor login.</p></div>
+</div>
+{% if flash %}<p class="callout {{ 'error' if flash.kind == 'error' else 'ok' }}">{{ flash.text }}</p>{% endif %}
+
+<h2>API tokens</h2>
+<p class="muted small-text">A token lets a script or app use the JSON API as you, without your password. Send it as <code>Authorization: Bearer pts_…</code>. Tokens only work on <code>/api/…</code> addresses, and a read-only token can look but not start scans or change anything.</p>
+{% if settings.mode == "local" %}<p class="callout">This install runs in local mode, where the API needs no sign-in. Tokens start to matter once you run it as a server.</p>{% endif %}
+
+{% if new_token %}
+<div class="card stack" style="margin-bottom:1rem">
+  <strong>Your new token "{{ new_token_name }}"</strong>
+  <p class="small-text" style="margin:0">Copy it now. It won't be shown again.</p>
+  <div class="token-new">{{ new_token }}</div>
+  <p class="small-text muted" style="margin:0">Try it: <code>curl -H "Authorization: Bearer {{ new_token[:10] }}…" {{ base_url }}/api/me</code></p>
+</div>
+{% endif %}
+
+<form method="post" action="/account/tokens" class="card row" style="margin-bottom:1rem; align-items:flex-end">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label style="flex:2">Name <input name="name" required maxlength="100" placeholder="e.g. Phone app, backup script"></label>
+  <label style="flex:1">Expires
+    <select name="expires">
+      <option value="30">In 30 days</option>
+      <option value="90" selected>In 90 days</option>
+      <option value="365">In a year</option>
+      <option value="never">Never</option>
+    </select></label>
+  <label class="small-text" style="flex-direction:row; display:flex; gap:.4rem; align-items:center"><input type="checkbox" name="read_only" value="true"> Read-only</label>
+  <button class="button primary">Create token</button>
+</form>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Name</th><th>Token</th><th>Access</th><th>Created</th><th>Last used</th><th>Expires</th><th></th></tr></thead>
+  <tbody>
+  {% for t in api_tokens %}
+    {% set expired = t.expires_at and t.expires_at.replace(tzinfo=None) <= now %}
+    <tr>
+      <td>{{ t.name }}</td>
+      <td><code>{{ t.hint }}…</code></td>
+      <td>{{ "Read-only" if t.read_only else "Full" }}</td>
+      <td>{{ t.created_at.strftime("%Y-%m-%d") }}</td>
+      <td>{{ t.last_used_at.strftime("%Y-%m-%d %H:%M") if t.last_used_at else "Never" }}</td>
+      <td>{% if expired %}<span class="badge bad">Expired</span>{% elif t.expires_at %}{{ t.expires_at.strftime("%Y-%m-%d") }}{% else %}Never{% endif %}</td>
+      <td><form method="post" action="/account/tokens/{{ t.id }}/revoke" style="margin:0"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="button small">Revoke</button></form></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="muted">No tokens yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2>Two-factor login</h2>
+{% if not can_use_2fa %}
+  {% if settings.mode == "local" %}
+  <p class="muted">Local mode has no sign-in, so there is nothing to protect with a second factor.</p>
+  {% else %}
+  <p class="muted">You sign in with single sign-on. Turn on two-factor login in your identity provider ({{ settings.oidc_display_name }}) instead.</p>
+  {% endif %}
+{% elif two_factor %}
+<div class="card stack">
+  <p style="margin:0"><span class="badge ok">On</span> Since {{ two_factor.enabled_at.strftime("%Y-%m-%d") }}. You have {{ two_factor.recovery_codes | length }} unused recovery code(s).</p>
+  <p class="small-text muted" style="margin:0">To turn it off or get new recovery codes, confirm with your password and a code from your app (or a recovery code).</p>
+  <form method="post" class="row" style="align-items:flex-end">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label style="flex:1">Password <input type="password" name="password" required autocomplete="current-password"></label>
+    <label style="flex:1">Code <input name="code" required autocomplete="one-time-code" maxlength="20"></label>
+    <span class="actions">
+      <button class="button" formaction="/account/2fa/recovery">New recovery codes</button>
+      <button class="button" formaction="/account/2fa/disable">Turn off</button>
+    </span>
+  </form>
+</div>
+{% else %}
+<div class="card row">
+  <p style="margin:0"><span class="badge">Off</span> Ask for a code from an authenticator app (Google Authenticator, Aegis, 1Password, Bitwarden…) after your password.</p>
+  <a class="button primary" href="/account/2fa/setup">Turn on</a>
+</div>
+{% endif %}
+{% endblock %}

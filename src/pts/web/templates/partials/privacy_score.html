@@ -1,0 +1,42 @@
+{# Privacy score card for the dashboard. Needs `score` (pts.score.PrivacyScore) and `score_chart`. #}
+{% if score and score.score is not none %}
+<section class="card score-card" aria-labelledby="score-title">
+  <div class="score-head">
+    <div>
+      <h2 id="score-title">Your privacy score</h2>
+      <p class="muted small-text">100 means nothing about you was found. Based on the latest result of each of your scans; re-scan after a removal to see it go up.</p>
+    </div>
+    <div class="score-hero">
+      <span class="score-value">{{ score.score }}</span><span class="muted">/100</span>
+      <span class="badge {{ {'good': 'ok', 'fair': 'warn', 'poor': 'bad'}[score.grade] }}">{{ score.label }}</span>
+      {% if score.change %}<span class="small-text {{ 'up' if score.change > 0 else 'down' }}">{{ "+" if score.change > 0 }}{{ score.change }} since last time</span>{% endif %}
+    </div>
+  </div>
+  <p class="small-text muted" style="margin:.25rem 0 .5rem">Counted: {{ score.counts.high }} high, {{ score.counts.medium }} medium and {{ score.counts.low }} low severity findings.</p>
+  {% set c = score_chart %}
+  {% if c.points | length > 1 %}
+  <svg class="score-chart" viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" aria-label="Privacy score over time, from {{ c.points[0].score }} on {{ c.points[0].date }} to {{ c.points[-1].score }} on {{ c.points[-1].date }}">
+    {% for g in c.grid %}
+    <line x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ g.y }}" y2="{{ g.y }}" class="grid"/>
+    <text x="{{ c.left - 6 }}" y="{{ g.y + 4 }}" text-anchor="end" class="axis">{{ g.v }}</text>
+    {% endfor %}
+    <polyline points="{{ c.line }}" class="line"/>
+    {% for p in c.points %}
+    <g class="pt" tabindex="0"><title>{{ p.date }}: {{ p.score }}/100</title>
+      <circle cx="{{ p.x }}" cy="{{ p.y }}" r="12" class="hit"/>
+      <circle cx="{{ p.x }}" cy="{{ p.y }}" r="4" class="dot"/></g>
+    {% endfor %}
+    {% for t in c.ticks %}
+    <text x="{{ t.x }}" y="{{ c.height - 6 }}" text-anchor="{{ t.anchor }}" class="axis">{{ t.date[5:] }}</text>
+    {% endfor %}
+  </svg>
+  <details class="small-text"><summary class="muted">Show as a table</summary>
+    <table><thead><tr><th>Date</th><th>Score</th></tr></thead><tbody>
+    {% for p in c.points | reverse %}<tr><td>{{ p.date }}</td><td>{{ p.score }}</td></tr>{% endfor %}
+    </tbody></table>
+  </details>
+  {% else %}
+  <p class="small-text muted">Run more scans on other days to see your score over time.</p>
+  {% endif %}
+</section>
+{% endif %}

@@ -20,6 +20,10 @@ SCANNER_MODULES: list[str] = [
     "pts.scanners.metadata",
     "pts.scanners.email",
     "pts.scanners.everything",
+    "pts.scanners.phone",
+    "pts.scanners.leaks",
+    "pts.scanners.documents",
+    "pts.scanners.domainwatch",
 ]
 
 for _mod in SCANNER_MODULES:

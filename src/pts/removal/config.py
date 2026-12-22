@@ -47,6 +47,14 @@ class RemovalSettings(BaseSettings):
     max_followups: int = 2
     followup_grace_days: int = 3
 
+    # After a removal is confirmed, check the broker again this many days later (30 to 60
+    # is when listings tend to come back). If the listing is back, the request reopens and
+    # is sent again. Checks repeat at the same interval. Brokers with no public listings to
+    # look for (marketing, B2B) are simply asked again after their recheck_days instead.
+    verify_listings: bool = True
+    verify_after_days: int = Field(45, ge=7, le=365)
+    max_verifications_per_run: int = 40
+
     # Headless browser.
     browser_headless: bool = True
     browser_executable: str | None = None

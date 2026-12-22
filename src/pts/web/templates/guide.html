@@ -82,7 +82,7 @@ Jo Meloche
 <table>
   <thead><tr><th>Scan</th><th>Enter</th><th>What it does</th></tr></thead>
   <tbody>
-  {% set enter = {"mixed": "Several items, one per line", "username": "One username", "email": "One email address", "domain": "One domain", "file": "A file upload"} %}
+  {% set enter = {"mixed": "Several items, one per line", "username": "One username", "email": "One email address", "domain": "One domain", "phone": "One phone number", "term": "One email, username or domain", "file": "A file upload"} %}
   {% for s in scanners %}
     <tr><td><strong>{{ s.title }}</strong></td><td>{{ enter.get(s.target_kind, s.target_kind) }}</td><td>{{ s.description }}</td></tr>
   {% endfor %}

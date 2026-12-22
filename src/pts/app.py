@@ -1,5 +1,6 @@
+import asyncio
 import importlib
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from urllib.parse import quote
 
@@ -20,7 +21,12 @@ from pts.models import Role, User
 
 # Feature routers, as "pts.<feature>.<module>:<attribute>". Each is mounted at "/<feature>",
 # so "pts.removal.api:router" serves under /removal.
-FEATURE_ROUTERS: list[str] = ["pts.removal.api:router"]
+FEATURE_ROUTERS: list[str] = [
+    "pts.removal.api:router",
+    "pts.account.routes:router",
+    "pts.teams.api:router",
+    "pts.monitoring.pages:router",
+]
 
 
 async def bootstrap_admin() -> None:
@@ -51,7 +57,16 @@ async def lifespan(app: FastAPI):
 
         if searxng_python():  # local mode runs scans in this process
             embedded_searxng().warm_up()
+    cron = None
+    if settings.mode == "local":  # no arq worker: run the periodic jobs in this process
+        from pts.jobs import local_cron
+
+        cron = local_cron.start()
     yield
+    if cron is not None:
+        cron.cancel()
+        with suppress(asyncio.CancelledError):
+            await cron
     await queue.close()
 
 
@@ -84,11 +99,13 @@ def create_app() -> FastAPI:
 
     from pts.api import router as api_router
     from pts.auth.routes import router as auth_router
+    from pts.web.files import router as files_router
     from pts.web.routes import router as web_router
 
     app.include_router(auth_router)
     app.include_router(api_router)
     app.include_router(web_router)
+    app.include_router(files_router)
     for spec in FEATURE_ROUTERS:
         module, attr = spec.split(":")
         prefix = "/" + module.split(".")[1]

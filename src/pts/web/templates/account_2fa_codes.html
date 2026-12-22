@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Recovery codes · Privacy Trace Scanner{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p class="muted small-text"><a href="/account/">Account</a> / Two-factor login</p>
+    <h1>{{ "Two-factor login is on" if fresh else "New recovery codes" }}</h1></div>
+</div>
+<div class="card stack">
+  <p style="margin:0">Save these recovery codes somewhere safe, like a password manager. Each one signs you in once if you lose your phone. They won't be shown again{% if not fresh %}, and your old codes no longer work{% endif %}.</p>
+  <ul class="codes">{% for c in codes %}<li>{{ c }}</li>{% endfor %}</ul>
+  <p class="actions" style="margin:0"><a class="button primary" href="/account/">I saved them</a></p>
+</div>
+{% endblock %}

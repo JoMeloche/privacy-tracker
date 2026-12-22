@@ -1,0 +1,199 @@
+{% extends "base.html" %}
+{% block title %}Monitoring · Privacy Trace Scanner{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Monitoring</h1>
+    <p class="muted">Re-run scans on a schedule and get told when something new shows up: a new account, a new breach, a listing that came back, or a reply from a company you asked to delete your data.</p></div>
+</div>
+{% if flash %}<p class="callout {{ 'error' if flash.kind == 'error' else 'ok' }}">{{ flash.text }}</p>{% endif %}
+{% if not channels %}
+<div class="callout"><span><strong>Nowhere to send alerts yet.</strong> Alerts still appear on this page. Add email, ntfy, Discord or Slack under <em>Notifications</em> to get them on your phone.</span>
+  <a class="button small" href="#channels" data-goto="channels">Add one</a></div>
+{% endif %}
+
+<nav class="tabs" role="tablist">
+  <a href="#alerts" data-tab="alerts" class="active">Alerts{% if unread %} <span class="badge info">{{ unread }}</span>{% endif %}</a>
+  <a href="#scheduled" data-tab="scheduled">Scheduled scans <span class="badge">{{ monitors | length }}</span></a>
+  <a href="#channels" data-tab="channels">Notifications <span class="badge">{{ channels | length }}</span></a>
+</nav>
+
+{# ------------------------------------------------------------------ alerts #}
+<section class="tab-panel active" id="tab-alerts">
+  {% if alerts %}
+  <div class="row" style="margin-bottom:.75rem">
+    <span class="muted small-text">The last 50 alerts. Each one shows where it was sent.</span>
+    {% if unread %}
+    <form method="post" action="/monitoring/alerts/read"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="button small">Mark all as read</button></form>
+    {% endif %}
+  </div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>When</th><th>Alert</th><th>Sent to</th></tr></thead>
+    <tbody>
+    {% for a in alerts %}
+      <tr{% if not a.read_at %} style="font-weight:600"{% endif %}>
+        <td style="white-space:nowrap">{{ a.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+        <td>{% if a.url %}<a href="{{ a.url }}">{{ a.title }}</a>{% else %}{{ a.title }}{% endif %}
+          {% if a.body %}<details class="help"><summary>Details</summary><pre style="white-space:pre-wrap;font-weight:400">{{ a.body }}</pre></details>{% endif %}</td>
+        <td>{% for d in a.delivered %}<span class="badge {{ 'ok' if d.ok else 'bad' }}" title="{{ d.error or '' }}">{{ d.channel }}</span> {% else %}<span class="muted small-text">This page only</span>{% endfor %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <div class="card empty">
+    <h2 style="margin:.25rem 0">No alerts yet</h2>
+    <p>Schedule a scan and alerts appear here when something changes.</p>
+  </div>
+  {% endif %}
+</section>
+
+{# ------------------------------------------------------------------ scheduled scans #}
+<section class="tab-panel" id="tab-scheduled">
+  {% if monitors %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Watching</th><th>How often</th><th>Last run</th><th>Next run</th><th>Last change</th><th></th></tr></thead>
+    <tbody>
+    {% for m in monitors %}
+      <tr>
+        <td><strong>{{ m.name }}</strong><br><span class="muted small-text">{{ m.target | truncate(70) }}</span></td>
+        <td>
+          <form method="post" action="/monitoring/monitors/{{ m.id }}/every" class="row" style="gap:.35rem;flex-wrap:nowrap">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <select name="interval_days" aria-label="How often" onchange="this.form.submit()" style="min-width:9.5rem">
+              {% for days, label in intervals.items() %}<option value="{{ days }}" {% if m.interval_days == days %}selected{% endif %}>{{ label }}</option>{% endfor %}
+              {% if m.interval_days not in intervals %}<option selected value="{{ m.interval_days }}">Every {{ m.interval_days }} days</option>{% endif %}
+            </select>
+          </form>
+        </td>
+        <td>{% if m.last_job_id %}<a href="/scans/{{ m.last_job_id }}">{{ m.last_run_at.strftime("%Y-%m-%d") }}</a>{% else %}<span class="muted">Not yet</span>{% endif %}</td>
+        <td>{% if m.enabled %}{{ m.next_run_at.strftime("%Y-%m-%d %H:%M") }}{% else %}<span class="badge warn">Paused</span>{% endif %}</td>
+        <td>{% if m.last_change_at %}{{ m.last_change_at.strftime("%Y-%m-%d") }}: <span class="badge {{ 'warn' if m.last_added else 'ok' }}">+{{ m.last_added }}</span> <span class="badge">−{{ m.last_removed }}</span>{% elif m.last_run_at %}<span class="muted">No changes</span>{% else %}<span class="muted">First run sets the baseline</span>{% endif %}</td>
+        <td><span class="actions">
+          <form method="post" action="/monitoring/monitors/{{ m.id }}/run"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button small">Run now</button></form>
+          <form method="post" action="/monitoring/monitors/{{ m.id }}/toggle"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button small">{{ "Pause" if m.enabled else "Resume" }}</button></form>
+          <form method="post" action="/monitoring/monitors/{{ m.id }}/delete" onsubmit="return confirm('Stop watching this? Past scans stay in your list.')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button small">Remove</button></form>
+        </span></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+
+  <form class="card stack" method="post" action="/monitoring/monitors" style="margin-top:1rem">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h2 style="margin:0">Schedule a scan</h2>
+    <p class="muted" style="margin:0">The first run sets the baseline. Later runs are compared with the one before, and you get an alert for anything new.</p>
+    <div class="row">
+      <label>Scan type
+        <select name="scanner">
+          {% for s in scanners %}<option value="{{ s.name }}" {% if prefill.scanner == s.name %}selected{% endif %}>{{ s.title }}</option>{% endfor %}
+        </select></label>
+      <label>How often
+        <select name="interval_days">
+          {% for days, label in intervals.items() %}<option value="{{ days }}" {% if days == 7 %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></label>
+      <label>Name <span class="muted">(optional)</span><input name="name" placeholder="My email accounts"></label>
+    </div>
+    <label>What to scan
+      <textarea name="target" rows="3" required placeholder="you@example.com&#10;yourusername&#10;Jane Doe">{{ prefill.target or "" }}</textarea></label>
+    <label>Why you are watching this <span class="muted">(kept in the audit log)</span>
+      <input name="purpose" required value="{{ prefill.purpose or 'Ongoing check of my own digital footprint' }}"></label>
+    <label style="flex-direction:row;gap:.5rem;align-items:center"><input type="checkbox" name="start_now" value="true" checked> Run the first scan now</label>
+    <div><button class="button primary">Schedule</button></div>
+  </form>
+</section>
+
+{# ------------------------------------------------------------------ channels #}
+<section class="tab-panel" id="tab-channels">
+  {% for ch, sends_to in channels %}
+  <form class="card stack" method="post" action="/monitoring/channels/{{ ch.id }}/events" style="margin-bottom:1rem">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="row">
+      <h3 style="margin:0">{{ ch.name }} <span class="badge">{{ kinds[ch.kind] }}</span>
+        {% if ch.last_error %}<span class="badge bad">Failing</span>{% elif ch.last_sent_at %}<span class="badge ok">Working</span>{% endif %}</h3>
+      <span class="muted small-text">Sends to {{ sends_to }}</span>
+    </div>
+    {% if ch.last_error %}<p class="callout error" style="margin:0">Last error: {{ ch.last_error }}</p>{% endif %}
+    <div class="choices">
+      {% for key, (label, _) in events.items() %}
+      <label class="choice"><input type="checkbox" name="events" value="{{ key }}" {% if key in ch.events %}checked{% endif %}> {{ label }}</label>
+      {% endfor %}
+    </div>
+    <label style="flex-direction:row;gap:.5rem;align-items:center"><input type="checkbox" name="enabled" value="1" {% if ch.enabled %}checked{% endif %}> On</label>
+    <div class="actions">
+      <button class="button primary small">Save</button>
+      <button class="button small" formaction="/monitoring/channels/{{ ch.id }}/test">Send test</button>
+      <button class="button small" formaction="/monitoring/channels/{{ ch.id }}/delete" onclick="return confirm('Remove {{ ch.name }}?')">Remove</button>
+    </div>
+  </form>
+  {% endfor %}
+
+  <form class="card stack" method="post" action="/monitoring/channels" id="add-channel">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h2 style="margin:0">Add a place to send alerts</h2>
+    <div class="row">
+      <label>Type
+        <select name="kind" id="channel-kind">
+          {% for k, label in kinds.items() %}<option value="{{ k }}">{{ label }}</option>{% endfor %}
+        </select></label>
+      <label>Name <span class="muted">(optional)</span><input name="name" placeholder="My phone"></label>
+    </div>
+    <div data-kind="email" class="stack">
+      <label>Send to <input name="email_to" type="email" placeholder="you@example.com"></label>
+      <p class="hint">Sent from the email account set up under <a href="/removal/settings">Data removal &gt; Email settings</a>{% if settings.mode == "server" %}, or the server's address if you have none{% endif %}.</p>
+    </div>
+    <div data-kind="ntfy" class="stack" hidden>
+      <div class="row">
+        <label>Server <input name="ntfy_server" value="https://ntfy.sh"></label>
+        <label>Topic <input name="ntfy_topic" placeholder="pts-alerts-7c3f9a" pattern="[A-Za-z0-9_-]{1,64}"></label>
+      </div>
+      <label>Access token <span class="muted">(only for protected topics)</span><input name="ntfy_token" type="password" autocomplete="off"></label>
+      <details class="help"><summary>How to set it up</summary><ol>
+        <li>Install the ntfy app (Android, iPhone) or open ntfy.sh in a browser.</li>
+        <li>Subscribe to a topic name nobody can guess, such as pts-alerts-7c3f9a. Anyone who knows the name can read it on ntfy.sh.</li>
+        <li>Type the same topic here, then press Send test.</li>
+        <li>Self-hosting ntfy? Put your server's address instead of https://ntfy.sh.</li>
+      </ol></details>
+    </div>
+    <div data-kind="discord" class="stack" hidden>
+      <label>Webhook address <input name="webhook_url" placeholder="https://discord.com/api/webhooks/…" disabled></label>
+      <p class="hint">In Discord: channel settings, Integrations, Webhooks, New Webhook, Copy Webhook URL.</p>
+    </div>
+    <div data-kind="slack" class="stack" hidden>
+      <label>Webhook address <input name="webhook_url" placeholder="https://hooks.slack.com/services/…" disabled></label>
+      <p class="hint">In Slack: create an app at api.slack.com/apps, turn on Incoming Webhooks, add one to a channel and copy its URL.</p>
+    </div>
+    <span class="nav-label" style="padding:0">Tell me when</span>
+    <div class="choices">
+      {% for key, (label, _) in events.items() %}
+      <label class="choice"><input type="checkbox" name="events" value="{{ key }}" {% if key in default_events %}checked{% endif %}> {{ label }}</label>
+      {% endfor %}
+    </div>
+    <div><button class="button primary">Add</button></div>
+  </form>
+</section>
+
+<script>
+  const tabs = document.querySelectorAll(".tabs a");
+  function show(name) {
+    if (!document.getElementById("tab-" + name)) name = "alerts";
+    tabs.forEach(t => t.classList.toggle("active", t.dataset.tab === name));
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "tab-" + name));
+  }
+  document.querySelectorAll("[data-tab],[data-goto]").forEach(t => t.addEventListener("click", e => {
+    e.preventDefault(); const name = t.dataset.tab || t.dataset.goto;
+    history.replaceState(null, "", "#" + name); show(name);
+  }));
+  {% if prefill %}show("scheduled");{% else %}show(location.hash.slice(1));{% endif %}
+  const kind = document.getElementById("channel-kind");
+  function showKind() {
+    document.querySelectorAll("#add-channel [data-kind]").forEach(box => {
+      const on = box.dataset.kind === kind.value;
+      box.hidden = !on;
+      box.querySelectorAll("input").forEach(i => i.disabled = !on);
+    });
+  }
+  kind.addEventListener("change", showKind); showKind();
+</script>
+{% endblock %}
