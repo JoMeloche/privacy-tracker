@@ -5,6 +5,7 @@
   <div><h1>Scans</h1><p class="muted">Your recent privacy scans and what they found. New here? Read the <a href="/guide">quick guide</a>.</p></div>
   <a class="button primary" href="/scans/new">+ New scan</a>
 </div>
+{% include "partials/privacy_score.html" %}
 {% if jobs %}
 {% set done = jobs | selectattr("result") | list %}
 {% set ns = namespace(findings=0, high=0) %}

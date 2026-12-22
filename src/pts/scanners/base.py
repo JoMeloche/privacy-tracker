@@ -53,7 +53,7 @@ class ScanResult(BaseModel):
     errors: list[str] = Field(default_factory=list)
 
 
-TargetKind = Literal["username", "domain", "email", "file", "mixed"]
+TargetKind = Literal["username", "domain", "email", "file", "mixed", "phone", "term"]
 
 
 class Scanner(ABC):
