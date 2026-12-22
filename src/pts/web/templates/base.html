@@ -16,6 +16,7 @@
 {%- elif name == "users" %}<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 010 7M18 14.8c1.9.7 3.1 2.4 3.5 5.2"/>
 {%- elif name == "audit" %}<path d="M8 3h8l4 4v14H4V3h4z"/><path d="M8 12h8M8 16h5"/>
 {%- elif name == "guide" %}<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2M12 17h.01"/>
+{%- elif name == "bell" %}<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15L6 16zM10 20a2 2 0 004 0"/>
 {%- elif name == "logout" %}<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>
 {%- endif %}</svg>
 {%- endmacro -%}
@@ -32,6 +33,7 @@
       <a href="/scans/new" class="{{ 'active' if path == '/scans/new' }}">{{ icon("plus") }} New scan</a>
       <a href="/teams/" class="{{ 'active' if path.startswith('/teams') }}">{{ icon("users") }} Team workspaces</a>
       <a href="/removal/" class="{{ 'active' if path.startswith('/removal') }}">{{ icon("trash") }} Data removal</a>
+      <a href="/monitoring/" class="{{ 'active' if path.startswith('/monitoring') }}">{{ icon("bell") }} Monitoring</a>
       <a href="/guide" class="{{ 'active' if path == '/guide' }}">{{ icon("guide") }} Quick guide</a>
       {% block nav_extra %}{% endblock %}
       {% if user.is_admin %}

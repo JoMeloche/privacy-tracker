@@ -102,6 +102,7 @@ _FEATURE_MODEL_MODULES: list[str] = [
     "pts.removal.models",
     "pts.account.models",
     "pts.teams.models",
+    "pts.monitoring.models",
 ]
 
 for _mod in _FEATURE_MODEL_MODULES:

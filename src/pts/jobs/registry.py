@@ -12,7 +12,12 @@ from collections.abc import Callable
 from arq.cron import CronJob
 
 from pts.jobs.tasks import run_scan
+from pts.monitoring import jobs as monitoring_jobs
 from pts.removal import jobs as removal_jobs
 
-JOB_FUNCTIONS: list[Callable] = [run_scan, *removal_jobs.JOB_FUNCTIONS]
-CRON_JOBS: list[CronJob] = [*removal_jobs.cron_jobs()]
+JOB_FUNCTIONS: list[Callable] = [
+    run_scan,
+    *removal_jobs.JOB_FUNCTIONS,
+    *monitoring_jobs.JOB_FUNCTIONS,
+]
+CRON_JOBS: list[CronJob] = [*removal_jobs.cron_jobs(), *monitoring_jobs.cron_jobs()]

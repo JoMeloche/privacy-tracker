@@ -17,7 +17,7 @@ pts setup-search     # one time: installs the bundled SearXNG search engine
 pts serve            # opens on http://127.0.0.1:8000
 ```
 
-Local mode uses SQLite in the current folder and runs scans in-process. Install `exiftool` for file metadata scans.
+Local mode uses SQLite in the current folder and runs scans and scheduled jobs (scheduled scans, removal follow-ups) in-process while the app is open. Install `exiftool` for file metadata scans.
 
 ## Quick start: hosted service
 
@@ -80,6 +80,10 @@ Besides 29 hand-checked brokers, it can write to about 1,000 more companies (reg
 
 Every workspace has one **audit report** for everyone in it, as PDF, HTML, CSV or JSON: a cover page, a summary per person sorted by exposure, then each person's findings. Single scans also download as PDF. See [docs/teams.md](docs/teams.md).
 
+## Monitoring and alerts
+
+The **Monitoring** page re-runs scans on a schedule and tells you when something new shows up: a new account, a new breach, a people-search listing that came back after removal, a broker's reply or a new to-do. Alerts go to email, ntfy, Discord or Slack, and stay in the alert history. See [docs/monitoring.md](docs/monitoring.md).
+
 ## Architecture
 
 ```
@@ -97,6 +101,7 @@ src/pts/
   removal/          Automated data removal requests
   teams/            Team workspaces: members, audited people, shared scans, audit reports
   reports.py        JSON, CSV and HTML exporters (reports_pdf.py: PDF)
+  monitoring/       Scheduled scans, change alerts and notification channels
 ```
 
 Built-in scanners (username discovery, OSINT harvesting, file metadata) are described in [docs/scanners.md](docs/scanners.md).
