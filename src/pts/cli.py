@@ -1,5 +1,5 @@
 """Command line: ``pts serve`` (single-machine install), ``pts worker``, ``pts setup-search``,
-``pts create-admin``."""
+``pts create-admin``, ``pts reset-2fa``."""
 
 import argparse
 import asyncio
@@ -31,6 +31,9 @@ def main() -> None:
     admin = sub.add_parser("create-admin", help="create or reset a password admin account")
     admin.add_argument("email")
 
+    reset = sub.add_parser("reset-2fa", help="turn off two-factor login for a user who lost it")
+    reset.add_argument("email")
+
     args = parser.parse_args()
     if args.cmd == "serve":
         import uvicorn
@@ -60,6 +63,11 @@ def main() -> None:
             sys.exit("Use at least 12 characters.")
         asyncio.run(_create_admin(args.email, password))
         print(f"Admin {args.email} is ready.")
+    elif args.cmd == "reset-2fa":
+        if asyncio.run(_reset_2fa(args.email)):
+            print(f"Two-factor login is off for {args.email}. They can turn it on again.")
+        else:
+            sys.exit(f"{args.email} has no two-factor login.")
 
 
 async def _create_admin(email: str, password: str) -> None:
@@ -79,6 +87,25 @@ async def _create_admin(email: str, password: str) -> None:
         user.role, user.is_active = Role.admin, True
         user.password_hash = hash_password(password)
         await session.commit()
+
+
+async def _reset_2fa(email: str) -> bool:
+    from sqlalchemy import select
+
+    from pts import audit
+    from pts.account.models import UserTotp
+    from pts.db import create_all, sessionmaker
+    from pts.models import User
+
+    await create_all()
+    async with sessionmaker()() as session:
+        user = await session.scalar(select(User).where(User.email == email.strip().lower()))
+        second = await session.get(UserTotp, user.id) if user else None
+        if second is None:
+            return False
+        await session.delete(second)
+        await audit.record(session, "2fa.reset", target=user.email, detail={"via": "cli"})
+        return True
 
 
 if __name__ == "__main__":

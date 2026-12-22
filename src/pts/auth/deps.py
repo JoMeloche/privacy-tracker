@@ -1,7 +1,8 @@
 """Authentication dependencies.
 
 ``current_user`` is the one dependency every protected route uses. In ``local``
-mode (single-machine install) there is no login: everyone is the local admin.
+mode (single-machine install) there is no login: everyone is the local admin. In server
+mode a user is signed in by the session cookie, or on JSON API routes by a personal API token.
 """
 
 import uuid
@@ -11,6 +12,7 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pts.auth import tokens
 from pts.config import get_settings
 from pts.db import get_session
 from pts.models import Role, User
@@ -36,6 +38,12 @@ async def optional_user(
 ) -> User | None:
     if get_settings().mode == "local":
         return await _local_user(session)
+    token = tokens.bearer(request.headers.get("authorization"))
+    if token and tokens.API_PATH.match(request.url.path):
+        try:
+            return await tokens.authenticate(session, token, request.method)
+        except tokens.TokenRejected as exc:
+            raise HTTPException(exc.status, exc.detail) from None
     raw = request.session.get("uid")
     if not raw:
         return None

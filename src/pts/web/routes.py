@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pts import app_settings, audit, reports
+from pts import app_settings, audit, reports, score
 from pts.auth.csrf import verify_csrf
 from pts.auth.deps import current_user, require_admin
 from pts.config import get_settings
@@ -87,7 +87,15 @@ async def dashboard(
     session: AsyncSession = Depends(get_session),
 ):
     jobs = (await session.scalars(visible_jobs(user).limit(50))).all()
-    return render(request, "dashboard.html", user=user, jobs=jobs)
+    privacy = await score.for_user(session, user.id)
+    return render(
+        request,
+        "dashboard.html",
+        user=user,
+        jobs=jobs,
+        score=privacy,
+        score_chart=score.chart(privacy.history),
+    )
 
 
 @router.get("/scans/new", response_class=HTMLResponse)

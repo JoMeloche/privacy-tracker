@@ -61,6 +61,13 @@ All settings are environment variables prefixed `PTS_` (see `src/pts/config.py` 
 | `PTS_OIDC_*` | empty | SSO, see above |
 | `PTS_LOCAL_LOGIN_ENABLED` | `true` | Show the email and password form |
 
+## Privacy score, API tokens and two-factor login
+
+- **Privacy score.** The Scans page shows a score from 0 to 100 (100 means nothing about you was found) and a chart of it over time. It counts each distinct finding once, from the latest result of each of your scans, weighted by severity (high 10, medium 4, low 1). Re-scan after a removal to see it go up. Also at `GET /api/score`.
+- **Cleaned copies.** A file metadata scan has a *Download cleaned copy* button that returns the file with all metadata removed (needs ExifTool, which the Docker image includes).
+- **API tokens.** Click your name at the bottom of the sidebar to open **Account**, then create a token for a script or the mobile app and send it as `Authorization: Bearer pts_…`. Tokens work only on `/api/…` routes, can be read-only, expire after 30, 90 or 365 days (or never), and are stored only as hashes.
+- **Two-factor login.** Password users can turn on codes from an authenticator app on the Account page, with 10 one-time recovery codes. SSO users get two-factor from their identity provider. If someone loses their phone and their codes, an admin runs `pts reset-2fa their@email`.
+
 ## Data removal
 
 The **Data removal** page sends deletion requests to data brokers for you. It emails GDPR, CCPA, US state law or PIPEDA requests from your own mailbox, fills in opt-out forms with a headless browser, reads replies over IMAP, opens confirmation links, and sends follow-ups when legal deadlines pass. Captchas, ID checks and phone checks show up as tasks on your to-do list. It starts in **dry-run mode**, so nothing is sent until you set `PTS_REMOVAL_DRY_RUN=false`. See [docs/removal.md](docs/removal.md) for setup.
