@@ -55,6 +55,20 @@
   {% if box and box.verified_at %}<p class="muted">Last checked OK on {{ box.verified_at.strftime("%Y-%m-%d %H:%M") }} UTC.</p>{% endif %}
 </form>
 
+<form class="card stack" id="limit" method="post" action="/removal/settings" style="margin-top:1rem">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h2>Daily email limit</h2>
+  <label>Most emails to send per day
+    <input name="max_emails_per_day" type="number" min="0" max="{{ limit_max }}" step="1" style="max-width:12rem"
+      placeholder="{{ limit.default }}" value="{{ limit.chosen if limit.chosen is not none else '' }}"></label>
+  <p class="muted">Follow-ups count too. Requests over the limit wait and go out automatically on the following days.
+  Leave blank for the default ({{ limit.default or "no limit" }}), or enter 0 for no limit.
+  {% if not limit.may_exceed_default and limit.default %}While you send from the server's address, you can choose up to {{ limit.default }}. Add your own email account to go higher.
+  {% else %}Sending many emails a day can get your mailbox flagged as spam, and Gmail stops at around 500.{% endif %}</p>
+  {% if limit.chosen is not none and limit.chosen != limit.per_day %}<p class="muted">Your saved limit is above what the server's address allows, so {{ limit.per_day }} a day applies for now.</p>{% endif %}
+  <div class="row"><button class="button primary" name="action" value="limit">Save limit</button></div>
+</form>
+
 <details class="card" style="margin-top:1rem"><summary>Common settings</summary>
 <table><thead><tr><th>Provider</th><th>SMTP</th><th>IMAP</th></tr></thead><tbody>
 <tr><td>Gmail</td><td>smtp.gmail.com 587 STARTTLS</td><td>imap.gmail.com 993</td></tr>

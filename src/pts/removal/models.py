@@ -188,3 +188,19 @@ class RemovalMailbox(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now
     )
+
+
+class RemovalPreference(Base):
+    """A user's own data removal options, kept apart from the mailbox because people who
+    send from the server's address have no mailbox row."""
+
+    __tablename__ = "removal_preferences"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    # None: the server default (PTS_REMOVAL_MAX_EMAILS_PER_DAY). 0: no limit.
+    max_emails_per_day: Mapped[int | None] = mapped_column(Integer)
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
