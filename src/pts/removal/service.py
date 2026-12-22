@@ -20,6 +20,7 @@ from .catalog import BROKER_GROUPS, Broker, Catalog, Field_, MethodType, Removal
 from .config import RemovalSettings
 from .forms import SUCCESS_TEXT, FormEngine, FormOutcome
 from .letters import new_ref, regulator_name, render_followup, render_request
+from .limits import email_limit
 from .mailbox import MailboxError, effective_settings
 from .mailer import Mailer, MailerError, OutgoingEmail, SentEmail, make_mailer
 from .models import (
@@ -116,10 +117,11 @@ class RemovalService:
 
     async def email_budget(self, owner_id: uuid.UUID) -> int:
         """Emails this owner may still send in the current 24 hours (dry runs don't count)."""
-        cap = self.settings.max_emails_per_day
-        if cap <= 0:
-            return 1 << 30
         if owner_id not in self._budget:
+            cap = (await email_limit(self.s, self.settings, owner_id)).per_day
+            if cap <= 0:
+                self._budget[owner_id] = 1 << 30
+                return self._budget[owner_id]
             since = self.now() - dt.timedelta(days=1)
             q = (
                 select(RemovalEvent.detail)

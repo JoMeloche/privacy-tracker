@@ -21,6 +21,7 @@ from .api import EnqueueDep, Service, User, _campaign, _check_owner
 from .catalog import BROKER_GROUPS, Catalog
 from .config import get_settings
 from .from_scan import build_plan
+from .limits import MAX_EMAILS_PER_DAY, LimitError, email_limit, save_email_limit
 from .mailbox import MailboxError, MailboxIn, mail_status, run_mailbox_test, save_mailbox
 from .models import (
     ManualTask,
@@ -230,7 +231,7 @@ async def new_form(request: Request, user: User, svc: Service):
         "removal/new.html",
         user=user,
         brokers=svc.catalog.curated(),
-        daily_limit=get_settings().max_emails_per_day or "unlimited",
+        daily_limit=(await email_limit(svc.s, get_settings(), user.id)).per_day,
         groups=_group_counts(svc.catalog, "us_other"),
         p={"country": "US"},
         action="/removal/new",
@@ -271,7 +272,7 @@ async def from_scan_form(job_id: uuid.UUID, request: Request, user: User, svc: S
         user=user,
         brokers=others,
         brokers_checked=True,
-        daily_limit=get_settings().max_emails_per_day or "unlimited",
+        daily_limit=(await email_limit(svc.s, get_settings(), user.id)).per_day,
         groups=_group_counts(svc.catalog, _place_of_form(plan.profile)),
         plan=plan,
         job=job,
@@ -409,6 +410,8 @@ async def mailbox_settings(request: Request, user: User, svc: Service):
         user=user,
         box=box,
         flash=flash,
+        limit=await email_limit(svc.s, get_settings(), user.id),
+        limit_max=MAX_EMAILS_PER_DAY,
         server_fallback=get_settings().server_mailbox_fallback,
         **(await _status_context(svc, user)),
     )
@@ -419,10 +422,30 @@ def _flash(request: Request, kind: str, text: str) -> RedirectResponse:
     return RedirectResponse("/removal/settings", status_code=303)
 
 
+async def _save_limit(request: Request, user, svc, raw: str) -> RedirectResponse:
+    raw = raw.strip()
+    try:
+        value = int(raw) if raw else None
+    except ValueError:
+        return _flash(request, "error", "Not saved: the email limit must be a whole number.")
+    try:
+        limit = await save_email_limit(svc.s, get_settings(), user.id, value)
+    except LimitError as e:
+        return _flash(request, "error", f"Not saved: {e}.")
+    await svc.s.commit()
+    await audit.record(
+        svc.s, "removal.email_limit_saved", user_id=user.id, detail={"max_emails_per_day": value}
+    )
+    now = f"up to {limit.per_day} emails a day" if limit.per_day else "no daily limit"
+    return _flash(request, "ok", f"Email limit saved: {now}.")
+
+
 @router.post("/settings", dependencies=[Depends(verify_csrf)])
 async def save_settings(request: Request, user: User, svc: Service):
     form = await request.form()
     action = str(form.get("action") or "save")
+    if action == "limit":
+        return await _save_limit(request, user, svc, str(form.get("max_emails_per_day") or ""))
     box = await svc.s.get(RemovalMailbox, user.id)
     if action == "remove":
         if box:

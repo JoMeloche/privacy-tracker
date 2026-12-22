@@ -64,7 +64,7 @@
   {% if groups %}
   <fieldset class="stack">
     <legend>More companies, from the <a href="https://github.com/gary23w/f-ck_data_brokers">f*ck_data_brokers</a> list</legend>
-    <p class="muted">Each company gets one email under the privacy law where you live. Companies that only answer residents of some places are left out elsewhere, so the final count can be lower. Up to {{ daily_limit }} emails go out per day; the rest are sent automatically every day until all are done.</p>
+    <p class="muted">Each company gets one email under the privacy law where you live. Companies that only answer residents of some places are left out elsewhere, so the final count can be lower. {% if daily_limit %}Up to {{ daily_limit }} emails go out per day; the rest are sent automatically every day until all are done.{% else %}There is no daily limit, so all emails go out at once.{% endif %} <a href="/removal/settings#limit">Change the limit</a></p>
     {% for key, label, count, checked in groups %}
     <label style="flex-direction:row;gap:.5rem;align-items:center">
       <input type="checkbox" name="groups" value="{{ key }}" {% if checked %}checked{% endif %}>

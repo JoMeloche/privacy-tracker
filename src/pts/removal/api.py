@@ -19,6 +19,7 @@ from pts.db import get_session
 from . import fdb
 from .catalog import BROKER_GROUPS, Catalog, get_catalog
 from .config import get_settings
+from .limits import MAX_EMAILS_PER_DAY, LimitError, email_limit, save_email_limit
 from .mailbox import MailboxError, MailboxIn, MailboxOut, run_mailbox_test, save_mailbox
 from .models import ManualTask, RemovalCampaign, RemovalMailbox, RemovalRequest, TaskStatus
 from .profile import SubjectProfile
@@ -269,6 +270,43 @@ async def test_mailbox_route(user: User, svc: Service):
         raise HTTPException(404, "No mailbox set up")
     result = await run_mailbox_test(svc.s, get_settings(), box)
     return {"smtp_ok": result.smtp_ok, "imap_ok": result.imap_ok, "message": result.message}
+
+
+class EmailLimitIn(BaseModel):
+    # null follows the server default, 0 is no limit
+    max_emails_per_day: int | None = Field(ge=0, le=MAX_EMAILS_PER_DAY)
+
+
+class EmailLimitOut(BaseModel):
+    max_emails_per_day: int  # what applies now
+    chosen: int | None
+    server_default: int
+
+
+@router.get("/api/email-limit", response_model=EmailLimitOut)
+async def get_email_limit(user: User, svc: Service):
+    lim = await email_limit(svc.s, get_settings(), user.id)
+    return EmailLimitOut(
+        max_emails_per_day=lim.per_day, chosen=lim.chosen, server_default=lim.default
+    )
+
+
+@router.put("/api/email-limit", response_model=EmailLimitOut)
+async def put_email_limit(body: EmailLimitIn, user: User, svc: Service):
+    try:
+        lim = await save_email_limit(svc.s, get_settings(), user.id, body.max_emails_per_day)
+    except LimitError as e:
+        raise HTTPException(422, str(e)) from e
+    await svc.s.commit()
+    await audit.record(
+        svc.s,
+        "removal.email_limit_saved",
+        user_id=user.id,
+        detail={"max_emails_per_day": body.max_emails_per_day},
+    )
+    return EmailLimitOut(
+        max_emails_per_day=lim.per_day, chosen=lim.chosen, server_default=lim.default
+    )
 
 
 @router.post("/api/campaigns", response_model=CampaignOut, status_code=201)
