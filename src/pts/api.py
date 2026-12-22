@@ -1,4 +1,5 @@
-"""JSON API (same session cookie as the web UI)."""
+"""JSON API. Sign in with the web UI's session cookie, or send a personal API token
+(made on the Account page) as ``Authorization: Bearer pts_...``."""
 
 import uuid
 from typing import Any
@@ -7,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pts import score
 from pts.auth.deps import current_user
 from pts.db import get_session
 from pts.models import ScanJob, User
@@ -45,6 +47,14 @@ async def me(user: User = Depends(current_user)):
         "name": user.display_name,
         "role": user.role.value,
     }
+
+
+@router.get("/score")
+async def privacy_score(
+    user: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
+    """The signed-in user's privacy score (0-100, higher is better) and its daily history."""
+    return (await score.for_user(session, user.id)).as_json()
 
 
 @router.get("/scanners")

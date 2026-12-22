@@ -1,3 +1,5 @@
+import time
+import uuid
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -6,6 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pts import audit
+from pts.account.models import UserTotp
+from pts.account.security import check_second_factor
 from pts.auth.csrf import verify_csrf
 from pts.auth.deps import start_session
 from pts.auth.oidc import groups_from_claims, oauth
@@ -58,9 +62,76 @@ async def login_submit(
         return render(
             request, "login.html", next=next, error="Wrong email or password.", status_code=401
         )
+    if await session.get(UserTotp, user.id) is not None:
+        # Password is right; the authenticator code comes next. Not signed in until then.
+        request.session.clear()
+        request.session["pending_2fa"] = {
+            "uid": str(user.id),
+            "next": _safe_next(next),
+            "at": int(time.time()),
+            "tries": 0,
+        }
+        return RedirectResponse("/login/2fa", status_code=303)
     start_session(request, user)
     await audit.record(session, "login.password", user_id=user.id, ip=_ip(request))
     return RedirectResponse(_safe_next(next), status_code=303)
+
+
+PENDING_2FA_SECONDS = 300
+MAX_2FA_TRIES = 5
+
+
+def _pending_2fa(request: Request) -> dict | None:
+    pending = request.session.get("pending_2fa")
+    if not isinstance(pending, dict):
+        return None
+    if time.time() - pending.get("at", 0) > PENDING_2FA_SECONDS:
+        request.session.pop("pending_2fa", None)
+        return None
+    return pending
+
+
+@router.get("/login/2fa", response_class=HTMLResponse)
+async def login_2fa_page(request: Request):
+    if _pending_2fa(request) is None:
+        return RedirectResponse("/login?error=Sign+in+again", status_code=303)
+    return render(request, "login_2fa.html", error="")
+
+
+@router.post("/login/2fa", dependencies=[Depends(verify_csrf)])
+async def login_2fa_submit(
+    request: Request,
+    code: str = Form(...),
+    session: AsyncSession = Depends(get_session),
+):
+    pending = _pending_2fa(request)
+    if pending is None:
+        return RedirectResponse("/login?error=Sign+in+again", status_code=303)
+    try:
+        user = await session.get(User, uuid.UUID(pending["uid"]))
+    except (KeyError, ValueError):
+        user = None
+    second = await session.get(UserTotp, user.id) if user is not None else None
+    if user is None or not user.is_active or second is None:
+        request.session.pop("pending_2fa", None)
+        return RedirectResponse("/login?error=Sign+in+again", status_code=303)
+
+    how = check_second_factor(second, code)
+    if how is None:
+        pending["tries"] = pending.get("tries", 0) + 1
+        await audit.record(session, "login.2fa_failed", user_id=user.id, ip=_ip(request))
+        if pending["tries"] >= MAX_2FA_TRIES:
+            request.session.pop("pending_2fa", None)
+            return RedirectResponse("/login?error=Too+many+wrong+codes", status_code=303)
+        request.session["pending_2fa"] = pending
+        return render(
+            request, "login_2fa.html", error="That code didn't work. Try again.", status_code=401
+        )
+    start_session(request, user)
+    await audit.record(
+        session, "login.password", user_id=user.id, ip=_ip(request), detail={"second_factor": how}
+    )
+    return RedirectResponse(_safe_next(pending.get("next")), status_code=303)
 
 
 @router.get("/auth/oidc/login")

@@ -221,3 +221,27 @@ pre code { background: none; padding: 0; }
 details.todo { margin: 0 0 1.25rem; }
 details.todo summary { cursor: pointer; font-size: 1.02rem; margin-bottom: .6rem; }
 details.todo > form { margin-bottom: .6rem; }
+
+/* Privacy score card (dashboard) */
+.score-card { margin-bottom: 1.75rem; }
+.score-card h2 { margin: 0 0 .25rem; }
+.score-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
+.score-hero { display: flex; align-items: baseline; gap: .5rem; flex-wrap: wrap; }
+.score-value { font-size: 2.6rem; font-weight: 750; letter-spacing: -.03em; line-height: 1; }
+.score-hero .up { color: var(--ok); } .score-hero .down { color: var(--bad); }
+.score-chart { width: 100%; height: auto; display: block; }
+.score-chart .grid { stroke: var(--line); stroke-width: 1; }
+.score-chart .axis { fill: var(--muted); font-size: 11px; }
+.score-chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.score-chart .dot { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+.score-chart .hit { fill: transparent; }
+.score-chart .pt:hover .dot, .score-chart .pt:focus .dot { r: 6; }
+.score-chart .pt:focus { outline: none; }
+
+/* Account page: API tokens and two-factor login */
+.token-new { font-family: ui-monospace, "SF Mono", Menlo, monospace; word-break: break-all; user-select: all;
+  background: var(--bg-soft); padding: .6rem .8rem; border-radius: var(--radius-sm); }
+.qr { background: #fff; padding: .5rem; border-radius: var(--radius-sm); width: 200px; height: 200px; }
+.qr svg { width: 100%; height: 100%; }
+.codes { columns: 2; font-family: ui-monospace, "SF Mono", Menlo, monospace; list-style: none; padding: 0; }
+.who a.who-name { color: var(--fg); } .who a.who-name:hover { color: var(--accent); }
