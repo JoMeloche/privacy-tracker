@@ -31,6 +31,7 @@
       <span class="nav-label">Workspace</span>
       <a href="/" class="{{ 'active' if path == '/' or (path.startswith('/scans/') and path != '/scans/new') }}">{{ icon("scans") }} Scans</a>
       <a href="/scans/new" class="{{ 'active' if path == '/scans/new' }}">{{ icon("plus") }} New scan</a>
+      <a href="/teams/" class="{{ 'active' if path.startswith('/teams') }}">{{ icon("users") }} Team workspaces</a>
       <a href="/removal/" class="{{ 'active' if path.startswith('/removal') }}">{{ icon("trash") }} Data removal</a>
       <a href="/monitoring/" class="{{ 'active' if path.startswith('/monitoring') }}">{{ icon("bell") }} Monitoring</a>
       <a href="/guide" class="{{ 'active' if path == '/guide' }}">{{ icon("guide") }} Quick guide</a>
@@ -45,7 +46,7 @@
     <div class="who">
       {% set who = user.display_name or user.email %}
       <span class="avatar">{{ who[:1] | upper }}</span>
-      <span class="who-name" title="{{ user.email }}">{{ who }}</span>
+      <a class="who-name" href="/account/" title="Account: {{ user.email }}">{{ who }}</a>
       {% if settings.mode == "server" %}
       <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}">
         <button class="link" title="Sign out" aria-label="Sign out">{{ icon("logout") }}</button></form>
